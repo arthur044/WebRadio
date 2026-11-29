@@ -21,7 +21,7 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.15" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
-    <PackageVersion Include="Scalar.AspNetCore" Version="3.1.1" />
+    <PackageVersion Include="Scalar.AspNetCore" Version="3.3.0" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Formatting.Compact" Version="3.0.0" />
     <!-- SignalR (E1-F10): backplane Redis na Api; cliente só nos testes -->
@@ -43,8 +43,8 @@
     <PackageVersion Include="Minio" Version="7.0.0" />
     <!-- Recodificação da imagem de divulgação (E3-D4, S-B10): SkiaSharp (MIT). O asset NoDependencies traz o linux-musl-x64 da imagem Alpine
          da API, sem fontconfig nem pacote de sistema. O job de Vulnerabilidades cobre os pacotes SkiaSharp.NativeAssets.*. -->
-    <PackageVersion Include="SkiaSharp" Version="4.157.0" />
-    <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.157.0" />
+    <PackageVersion Include="SkiaSharp" Version="4.158.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.158.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.15" />
   </ItemGroup>
 
