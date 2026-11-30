@@ -88,8 +88,11 @@ async function rawFetch(path: string, options: RequestOptions = {}): Promise<Res
  */
 export async function refreshSession(tokenAtFailureTime: string | null): Promise<boolean> {
   return navigator.locks.request('wr-refresh', async () => {
-    if (useAuthStore.getState().accessToken !== tokenAtFailureTime) {
-      return true
+    const atual = useAuthStore.getState().accessToken
+    if (atual !== tokenAtFailureTime) {
+      // Sem token, a sessão acabou enquanto esta chamada esperava o lock ("Sair"): `false` para ninguém repetir a
+      // chamada original como anônimo.
+      return atual !== null
     }
 
     try {
@@ -226,4 +229,19 @@ export async function apiFetchStatus(path: string, options: RequestOptions = {})
   const response = await fetchComSessao(path, options)
   void response.body?.cancel()
   return response.status
+}
+
+/**
+ * "Sair". Roda no MESMO lock do refresh: um refresh em voo (desta aba ou de outra) termina antes, senão a resposta dele
+ * chegaria depois do `clearSession` e traria a sessão de volta. O lock não é reentrante: aqui dentro nada pode chamar
+ * `refreshSession`, e `/auth/logout` está no `SEM_RETRY`. A sessão local cai mesmo se o servidor falhar.
+ */
+export async function encerrarSessao(): Promise<void> {
+  await navigator.locks.request('wr-refresh', async () => {
+    try {
+      await apiFetch<void>('/auth/logout', { method: 'POST' })
+    } finally {
+      useAuthStore.getState().clearSession()
+    }
+  })
 }
