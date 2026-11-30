@@ -98,7 +98,8 @@ export function ProgramaForm({
   onDescartar,
   onRecarregar,
 }: ProgramaFormProps) {
-  const [abertoEm] = useState(() => Date.now())
+  /** O "agora" da sugestão de horário: o de quando o formulário abriu e, depois, o da última tentativa de salvar. */
+  const [referencia, setReferencia] = useState(() => Date.now())
   const [titulo, setTitulo] = useState(programa?.titulo ?? '')
   const [descricao, setDescricao] = useState(programa?.descricao ?? '')
   const [locutorId, setLocutorId] = useState(programa?.locutor.id ?? '')
@@ -108,7 +109,7 @@ export function ProgramaForm({
   const [fimDigitado, setFim] = useState<DataHora | null>(() =>
     programa ? dataHoraDeUtc(programa.fimUtc) : null,
   )
-  const { inicio, fim } = horarios(inicioDigitado, fimDigitado, proximos, abertoEm)
+  const { inicio, fim } = horarios(inicioDigitado, fimDigitado, proximos, referencia)
   const [erros, setErros] = useState<ErrosDeCampo>({})
   const [erro, setErro] = useState<ErroDescrito | null>(
     avisoInicial
@@ -138,8 +139,11 @@ export function ProgramaForm({
     e.preventDefault()
     setErro(null)
 
-    // Recalculado na hora de salvar: um "agora" sugerido há mais de 1 min seria recusado pela API (P20).
-    const aEnviar = horarios(inicioDigitado, fimDigitado, proximos, Date.now())
+    // Recalculado na hora de salvar: um "agora" sugerido há mais de 1 min seria recusado pela API (P20). A tela passa
+    // a mostrar o mesmo horário que vai, inclusive quando a validação ou a API recusam.
+    const agora = Date.now()
+    setReferencia(agora)
+    const aEnviar = horarios(inicioDigitado, fimDigitado, proximos, agora)
     const inicioUtc = utcDeDataHora(aEnviar.inicio)
     const fimUtc = utcDeDataHora(aEnviar.fim)
     const locais = validar({ titulo, descricao, locutorId }, inicioUtc, fimUtc)
