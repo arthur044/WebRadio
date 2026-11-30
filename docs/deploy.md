@@ -361,6 +361,8 @@ Você terá, no total, quatro valores: o **endpoint**, o **nome do bucket**, o *
 
 ## 8. Primeira subida
 
+> **Antes de subir, peça ao time uma conferência** (vale também antes de cada atualização da seção 12): o último CI da versão que você vai instalar está verde, inclusive o item de vulnerabilidades; e se já saiu uma versão do Caddy (o programa do HTTPS) que corrige a falha `CVE-2026-78661`. Essa falha foi liberada por exceção, com prazo até **2026-12-23**. Saiu a correção: o time troca a versão e remove a exceção. Passou da data sem correção: o time precisa renovar a exceção por escrito antes de você subir (issue #178).
+
 ```bash
 cd /opt/webradio
 docker compose up -d --wait
