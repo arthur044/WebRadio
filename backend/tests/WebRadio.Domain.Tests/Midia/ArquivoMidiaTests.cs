@@ -253,7 +253,7 @@ public class ArquivoMidiaTests
         midia.Aprovar("audio/mpeg", NovoHash(), 5m, 900, ".mp3", LimiteMusica, Agora.AddMinutes(3)); // < 30s mínimo
 
         Assert.Equal(StatusSanitizacao.Rejeitado, midia.StatusSanitizacao);
-        Assert.Contains("duração", midia.MotivoRejeicao);
+        Assert.Equal("Duração fora do limite: a música deve ter de 30 segundos a 20 minutos.", midia.MotivoRejeicao);
     }
 
     [Fact]
