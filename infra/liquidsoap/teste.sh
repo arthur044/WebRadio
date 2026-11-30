@@ -3,7 +3,7 @@
 # WebRadio — infra/liquidsoap/teste.sh (E1-F15)
 # Sobe o radio.liq de verdade (imagem fixada, mesmo hardening do compose) contra o Icecast da F14 e uma
 # API falsa (teste/api-falsa.liq), numa rede Docker própria, e confere o critério de aceite e o S-A08/S-A09:
-#   1. sem a API no ar o stream toca a playlist de teste;
+#   1. sem a API no ar o stream toca a playlist de teste (ROTACAO_LOCAL=1); sem a variável, como em produção, sai SILÊNCIO com o stream no ar (E4-D16);
 #   0. segredo vazio, de exemplo ou curto aborta o boot (S-C02), sem imprimir o valor;
 #   2. URL fora de http://minio:9000/midia/ é recusada (file:, annotate:, process:, outro bucket, outro host, \n no fim);
 #   3. faixa válida da API toca, com título/artista por metadata.map e midiaId/pedidoId no evento;
@@ -30,7 +30,7 @@ limpar() {
     estatisticas > "$LOG_RADIO.stats" 2>&1 || true
   fi
   [[ -n "${CONTINUO:-}" ]] && kill "$CONTINUO" 2>/dev/null || true
-  docker rm -f "$P-radio" "$P-icecast" "$P-api" "$P-fonte" "$P-fonte2" >/dev/null 2>&1 || true
+  docker rm -f "$P-radio" "$P-mudo" "$P-icecast" "$P-api" "$P-fonte" "$P-fonte2" >/dev/null 2>&1 || true
   docker network rm "$P" >/dev/null 2>&1 || true
   rm -rf "$TMP"
 }
@@ -116,21 +116,63 @@ segredo_ruim playout_token "" "está vazio"
 segredo_ruim playout_token "__GERAR__-valor-de-exemplo-que-nao-pode-ir-ao-log" "valor de exemplo"
 segredo_ruim icecast_source_password "curta" "menos de 24"
 
-echo "== sobe Icecast e Liquidsoap, sem API"
+echo "== sobe o Icecast"
 docker build -q -f infra/icecast/Dockerfile -t "$ICECAST" . >/dev/null
 docker network create "$P" >/dev/null
 docker run -d --name "$P-icecast" --network "$P" --network-alias icecast --read-only --cap-drop ALL \
   --security-opt no-new-privileges:true --tmpfs /tmp:uid=100,gid=101,mode=0700 \
   -v "$TMP/segredos:/run/secrets:ro" -p 127.0.0.1::8000 "$ICECAST" >/dev/null
 BASE="http://$(docker port "$P-icecast" 8000/tcp | head -n1)"
+
+echo "== produção (E4-D16): sem ROTACAO_LOCAL e com a API fora, silêncio com o stream no ar"
+# Sem o volume dos tons, como na base de produção. Sai antes do radio.liq principal: os dois disputariam o mount /radio.mp3.
+cat > "$TMP/volume.liq" <<'LIQ'
+settings.log.stdout := true
+settings.log.file := false
+s = once(single("/amostra.mp3"))
+s = rms(duration=0.2, s)
+pico = ref(0.)
+thread.run(every=0.1, fun () -> pico := max(pico(), s.rms()))
+saida = output.dummy(fallible=true, s)
+saida.on_stop(synchronous=true, fun () -> begin print("PICO_RMS #{pico()}") shutdown() end)
+LIQ
+chmod 0644 "$TMP/volume.liq"
+pico_da_amostra() {
+  chmod 0644 "$TMP/amostra.mp3"
+  timeout 90 docker run --rm --network none --user 100 -v "$TMP/volume.liq:/volume.liq:ro" -v "$TMP/amostra.mp3:/amostra.mp3:ro" \
+    "$LIQUIDSOAP" /volume.liq 2>&1 | sed -n 's/^PICO_RMS //p' | tail -n1
+}
+# $1 = condição do awk sobre p (o pico RMS, de 0 a 1). Sem número medido, falha.
+pico_e() {
+  local p
+  p="$(pico_da_amostra)"
+  [[ -n "$p" ]] && awk -v p="$p" "BEGIN { exit !($1) }"
+}
+docker run -d --name "$P-mudo" --network "$P" --network-alias liquidsoap "${ENDURECIDO[@]}" \
+  -v "$PWD/infra/liquidsoap/radio.liq:/etc/liquidsoap/radio.liq:ro" -v "$TMP/segredos:/run/secrets:ro" \
+  "$LIQUIDSOAP" /etc/liquidsoap/radio.liq >/dev/null
+for _ in $(seq 1 40); do toca && break; sleep 1; done
+confere "stream no ar sem playlist local e sem a API (audio/mpeg)" toca
+confere "log: API indisponível" espera_log "$P-mudo" "API indisponível" 20
+sleep 8 # passa do começo do stream, para a amostra ser do regime
+toca || true
+confere "o que sai é silêncio (nem tom de teste nem sine)" pico_e 'p < 0.001'
+confere "o radio.liq segue de pé" test "$(docker inspect -f '{{.State.Running}}' "$P-mudo")" = "true"
+docker rm -f "$P-mudo" >/dev/null
+for _ in $(seq 1 20); do toca || break; sleep 1; done # o Icecast solta o mount antes da próxima fonte
+
+echo "== sobe o radio.liq do dev/CI (ROTACAO_LOCAL=1), sem API"
 # HARBOR_TETO_SEM_RESPOSTA_S=45: o "último 200 + 15 min" (900 s) em escala de teste.
-docker run -d --name "$P-radio" --network "$P" --network-alias liquidsoap "${ENDURECIDO[@]}" -e HARBOR_TETO_SEM_RESPOSTA_S=45 \
+docker run -d --name "$P-radio" --network "$P" --network-alias liquidsoap "${ENDURECIDO[@]}" -e HARBOR_TETO_SEM_RESPOSTA_S=45 -e ROTACAO_LOCAL=1 \
   -v "$PWD/infra/liquidsoap/radio.liq:/etc/liquidsoap/radio.liq:ro" \
   -v "$PWD/infra/liquidsoap/playlist-teste:/musica-teste:ro" -v "$TMP/segredos:/run/secrets:ro" \
   "$LIQUIDSOAP" /etc/liquidsoap/radio.liq >/dev/null
 
 for _ in $(seq 1 40); do toca && break; sleep 1; done
 confere "stream toca a playlist de teste sem a API (audio/mpeg)" toca
+sleep 8
+toca || true
+confere "com ROTACAO_LOCAL=1 há som (controle da medição de silêncio)" pico_e 'p > 0.005' # os tons de teste são baixos (~0,018)
 confere "roda sem root" test "$(docker exec "$P-radio" id -u)" != "0"
 confere "log: API indisponível, segue com o fallback" espera_log "$P-radio" "API indisponível" 20
 
