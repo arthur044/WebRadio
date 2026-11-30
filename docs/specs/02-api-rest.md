@@ -63,6 +63,8 @@ Claims do JWT: `sub` (id), `name`, `role`, `jti`, `iat`, `exp`; `iss = webradio-
 | PUT | `/programas/{id}` | Admin | mesmo corpo + `If-Match`; só `Agendado` |
 | POST | `/programas/{id}/cancelar` | Admin | → 200; só `Agendado` |
 | POST | `/programas/{id}/encerrar` | Locutor dono / Admin | → 200; vale para `AoVivo` e para `Agendado` cuja janela já começou; `fimUtc = mín(fimUtc, máx(agora truncado ao segundo, inicioUtc + 1 s))` (nunca estende); publica `ProgramaStatusAlterado`; Locutor que não é o dono → **403** |
+| GET | `/programas/{id}/playlist` | Admin | lista de músicas do programa com `ETag` (`10`, P19) |
+| PUT | `/programas/{id}/playlist` | Admin | substitui a lista, `If-Match` obrigatório (428/412); só `Agendado`/`AoVivo` (409) (`10`, P10-D2) |
 
 Validação de horário: `inicioUtc`/`fimUtc` **precisam** terminar em `Z` (offset ≠ 0 → 400). O frontend converte o horário local para UTC antes de enviar.
 
