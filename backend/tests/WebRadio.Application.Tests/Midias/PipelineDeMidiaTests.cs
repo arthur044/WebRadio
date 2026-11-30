@@ -210,15 +210,15 @@ public sealed class PipelineDeMidiaTests
 
         var u = c.Sanitizer.Ultima!.Value;
         Assert.Equal(FormatoDeAudio.Ogg, u.Formato);
-        Assert.Equal(20 * 60, u.Duracao);
-        Assert.Equal(DetectorDeFormato.TamanhoMaximoDaSaida(20 * 60), u.Tamanho); // o tamanho ESPERADO da saída (CBR 192 kbps), não os 250 MiB do tipo
-        Assert.Equal(TimeSpan.FromSeconds(300), u.Timeout); // E4-D15: ¼ de 20 min
+        Assert.Equal(30 * 60, u.Duracao);
+        Assert.Equal(DetectorDeFormato.TamanhoMaximoDaSaida(30 * 60), u.Tamanho); // o tamanho ESPERADO da saída (CBR 192 kbps), não os 250 MiB do tipo
+        Assert.Equal(TimeSpan.FromSeconds(450), u.Timeout); // E4-D15: ¼ de 30 min
     }
 
     [Theory]
     [InlineData(TipoMidia.Vinheta, 60)]
     [InlineData(TipoMidia.Comercial, 60)]
-    [InlineData(TipoMidia.Musica, 300)]
+    [InlineData(TipoMidia.Musica, 450)]
     public void Timeout_do_sanitizer_e_o_maior_entre_60_s_e_um_quarto_da_duracao_maxima(TipoMidia tipo, int segundos)
         => Assert.Equal(TimeSpan.FromSeconds(segundos), new MidiaOptions().TimeoutDoSanitizer(tipo));
 
@@ -226,8 +226,8 @@ public sealed class PipelineDeMidiaTests
     public void O_lease_cobre_download_scan_sanitizer_e_upload_mais_60_s()
     {
         var o = new MidiaOptions();
-        // Música: 250 MiB a 10 MiB/s = 25 s (download) + 120 s (scan) + 300 s (sanitizer) + 25 s (upload) + 60 s
-        Assert.Equal(TimeSpan.FromSeconds(25 + 120 + 300 + 25 + 60), o.LeaseDoPipeline(TipoMidia.Musica, 120));
+        // Música: 250 MiB a 10 MiB/s = 25 s (download) + 120 s (scan) + 450 s (sanitizer) + 25 s (upload) + 60 s
+        Assert.Equal(TimeSpan.FromSeconds(25 + 120 + 450 + 25 + 60), o.LeaseDoPipeline(TipoMidia.Musica, 120));
         Assert.True(o.LeaseDoPipeline(TipoMidia.Vinheta, 120) > o.TimeoutDoSanitizer(TipoMidia.Vinheta) + TimeSpan.FromSeconds(120));
     }
 
@@ -499,8 +499,8 @@ public sealed class PipelineDeMidiaTests
         c.SanitizerAprova(segundos: 100m);
         await c.Pipeline.ProcessarProximaAsync(default);
 
-        Assert.Equal(DetectorDeFormato.TamanhoMaximoDaSaida(20 * 60), c.Sanitizer.Ultima!.Value.Tamanho);
-        Assert.InRange(c.Sanitizer.Ultima!.Value.Tamanho, 28_000_000, 31_000_000);
+        Assert.Equal(DetectorDeFormato.TamanhoMaximoDaSaida(30 * 60), c.Sanitizer.Ultima!.Value.Tamanho);
+        Assert.InRange(c.Sanitizer.Ultima!.Value.Tamanho, 43_000_000, 46_000_000);
     }
 
     [Fact]
