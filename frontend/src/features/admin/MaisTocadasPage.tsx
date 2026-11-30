@@ -1,6 +1,8 @@
 import { useId, useState } from 'react'
 import { descreverErro } from '../../shared/api/descreverErro'
+import { chaveDeDataBr, dataBrDeChave } from '../../shared/lib/dataHora'
 import { chaveDataBrasilia, somarDias } from '../../shared/lib/timezone'
+import { CampoData } from '../../shared/ui/CampoDataHora'
 import { NOMES_DO_TIPO } from '../biblioteca/limites'
 import { PERIODO_PADRAO_DIAS, periodoParaUtc, useMaisTocadas } from './useMaisTocadas'
 
@@ -14,10 +16,10 @@ export function MaisTocadasPage() {
   const idDe = useId()
   const idAte = useId()
   const [hoje] = useState(() => chaveDataBrasilia(new Date().toISOString()))
-  const [de, setDe] = useState(() => somarDias(hoje, -(PERIODO_PADRAO_DIAS - 1)))
-  const [ate, setAte] = useState(hoje)
+  const [de, setDe] = useState(() => dataBrDeChave(somarDias(hoje, -(PERIODO_PADRAO_DIAS - 1))))
+  const [ate, setAte] = useState(() => dataBrDeChave(hoje))
 
-  const validado = periodoParaUtc(de, ate)
+  const validado = periodoParaUtc(chaveDeDataBr(de), chaveDeDataBr(ate))
   const { data, isPending, isError, error, refetch, isPlaceholderData } = useMaisTocadas(
     'periodo' in validado ? validado.periodo : null,
   )
@@ -29,25 +31,11 @@ export function MaisTocadasPage() {
       <div role="search" className="flex flex-wrap items-end gap-3 text-sm">
         <span className="flex flex-col gap-1">
           <label htmlFor={idDe}>De</label>
-          <input
-            id={idDe}
-            type="date"
-            value={de}
-            max={ate}
-            onChange={(e) => setDe(e.target.value)}
-            className={campoCls}
-          />
+          <CampoData id={idDe} valor={de} aoMudar={setDe} className={campoCls} />
         </span>
         <span className="flex flex-col gap-1">
           <label htmlFor={idAte}>Até</label>
-          <input
-            id={idAte}
-            type="date"
-            value={ate}
-            min={de}
-            onChange={(e) => setAte(e.target.value)}
-            className={campoCls}
-          />
+          <CampoData id={idAte} valor={ate} aoMudar={setAte} className={campoCls} />
         </span>
         <p className="text-text-muted text-xs">Datas em horário de Brasília, as duas inclusive.</p>
       </div>

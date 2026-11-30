@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from './authStore'
 import { criarTokenDoHub } from './tokenDoHub'
 import type { UsuarioDto } from './types'
@@ -40,6 +40,9 @@ describe('tokenDoHub', () => {
     vi.useFakeTimers()
     vi.setSystemTime(AGORA)
     useAuthStore.getState().clearSession()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('anônimo: devolve vazio sem tentar renovar', async () => {
