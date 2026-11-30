@@ -204,9 +204,9 @@ O pendente de atualizar as imagens do SQL Server e do Liquidsoap antes do upload
 | Guia de deploy para o dono do produto, [`docs/deploy.md`](docs/deploy.md) (E5-L01) | #173 | Na `main` |
 | Robustez antes do deploy (E5-F04, fecha a issue #25): outbox com backoff por evento, banco fora e applock estourado em 503, índice do outbox sem eventos parados | #175 | Na `main` |
 | Passada da checklist de segurança do `05` §8 na base de produção (E5-S01): nenhum achado CRÍTICO nem ALTO aberto; relatório na issue #178 | — | Feita |
+| Isolamento real do banco documentado em [`docs/conexao-sql-server.md`](docs/conexao-sql-server.md) §4.1 | #177 | Na `main` |
 | Spec 09 com os riscos do E5-S01 na tabela do E5-N01 | #179 | Na `main` |
 | Imagens de SQL Server, Redis e ClamAV com digests novos, antes da primeira subida (E5-S01) | #180 | Na `main` |
-| Isolamento real do banco documentado em [`docs/conexao-sql-server.md`](docs/conexao-sql-server.md) §4.1 | #177 | Na `main` |
 
 - **Produção**: só o Caddy publica portas (`80` e `443`). Certificado automático, HSTS de 1 dia no primeiro deploy (sobe para 1 ano depois de uma semana). Sem IPv6 na v1 (sem registro AAAA). Operação em [`docs/runbooks/borda-https.md`](docs/runbooks/borda-https.md).
 - **Backup**: o serviço `backup` (perfil `backup`) grava o `.bak` do banco e o espelho de `midia/` e `publico/` num repositório restic local; **com a cópia externa ligada**, copia também para um bucket S3 versionado (`BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET` e `secrets/backup_s3_*`). Sem ela, o log traz o aviso `BACKUP_EXTERNO_NAO_CONFIGURADO` e só há cópia local. A perda máxima é de 1 dia. A `restic_senha` precisa ser guardada **fora do servidor**: sem ela nenhum backup abre. Operação, restauração e o caso de invasão suspeita (restaurar o ponto **anterior** à suspeita) estão em [`docs/runbooks/backup-e-restauracao.md`](docs/runbooks/backup-e-restauracao.md).
