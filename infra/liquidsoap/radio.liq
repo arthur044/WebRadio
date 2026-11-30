@@ -80,8 +80,9 @@ instancia_playout =
     "00000000-0000-4000-8000-000000000001"
   end
 
-# Metadados das faixas que a API mandou, guardados POR URL e aplicados por metadata.map quando a faixa começa
-# (o request.dynamic busca a próxima enquanto a atual ainda toca: um valor único trocaria os títulos).
+# Metadados das faixas que a API mandou, guardados pelo RID DA REQUEST e aplicados por metadata.map quando a faixa começa
+# (o request.dynamic busca a próxima enquanto a atual ainda toca: um valor único trocaria os títulos). Não pela URL: com a rotação repetindo a faixa
+# única (E4-D4 v1.9), o pedido dela e a repetição assinados no mesmo segundo têm a MESMA URL, e a segunda resposta apagaria o pedidoId da primeira.
 # Nunca viram "annotate:": título e artista são dados, não fazem parte do URI.
 metas_da_api = ref([])
 # O log de "API fora do ar" sai só na transição: com a API caída são 12 tentativas por minuto.
@@ -108,10 +109,10 @@ def proxima() =
           ("wr_midia_id", uuid_ou_vazio(null.get(default="", item.midiaId))),
           ("wr_pedido_id", uuid_ou_vazio(null.get(default="", item.pedidoId)))
         ]
+        pedida = request.create(item.url)
         # No máximo as 8 últimas: uma faixa que nunca chegou a tocar não fica guardada para sempre.
-        resto = list.filter(fun (par) -> fst(par) != item.url, metas_da_api())
-        metas_da_api := list.prefix(8, [(item.url, meta), ...resto])
-        request.create(item.url)
+        metas_da_api := list.prefix(8, [(string(request.id(pedida)), meta), ...metas_da_api()])
+        pedida
       else
         # Sem a URL no log: ela pode trazer a assinatura.
         log.important(label="playout", "URL da API recusada (fora de #{prefixo_midia}).")
@@ -131,7 +132,7 @@ end
 fila_api = request.dynamic(retry_delay=5., proxima)
 
 def meta_da_api(m) =
-  list.assoc(default=[], m["initial_uri"], metas_da_api())
+  list.assoc(default=[], m["rid"], metas_da_api())
 end
 
 fila_api = metadata.map(update=true, meta_da_api, fila_api)
