@@ -36,12 +36,12 @@ public sealed class MaisTocadasValidator : AbstractValidator<MaisTocadasQuery>
 
     public MaisTocadasValidator()
     {
-        RuleFor(x => x.De).NotNull().WithMessage("Informe de (UTC).");
-        RuleFor(x => x.Ate).NotNull().WithMessage("Informe ate (UTC, exclusivo).");
+        RuleFor(x => x.De).NotNull().WithMessage("Informe o início do período.");
+        RuleFor(x => x.Ate).NotNull().WithMessage("Informe o fim do período.");
         // A procedure trabalha em segundos (datetime2(0)): a conta é feita nos valores já truncados, para um período de menos de 1 s ser 400 e não o THROW 50101 (500).
-        RuleFor(x => x).Must(x => x.De is null || x.Ate is null || NoSegundo(x.Ate.Value) > NoSegundo(x.De.Value)).WithName("ate").WithMessage("ate precisa ser pelo menos 1 segundo depois de de.");
+        RuleFor(x => x).Must(x => x.De is null || x.Ate is null || NoSegundo(x.Ate.Value) > NoSegundo(x.De.Value)).WithName("ate").WithMessage("O fim do período precisa ser depois do início.");
         RuleFor(x => x).Must(x => x.De is null || x.Ate is null || NoSegundo(x.Ate.Value) <= NoSegundo(x.De.Value) + PeriodoMaximo).WithName("ate").WithMessage("O período máximo é de 366 dias.");
-        RuleFor(x => x.Top).InclusiveBetween(1, 100).WithMessage("top vai de 1 a 100.");
+        RuleFor(x => x.Top).InclusiveBetween(1, 100).WithMessage("A quantidade de músicas vai de 1 a 100.");
     }
 }
 

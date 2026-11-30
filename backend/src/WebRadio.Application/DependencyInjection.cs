@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using WebRadio.Application.Abstracoes;
+using WebRadio.Application.Comum;
 using WebRadio.Application.Features.Harbor;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,7 @@ public static class DependencyInjection
             // Logging → Validation → Throttle → Handler (Fluxo B): só os requests IThrottledRequest passam pelo Throttle.
             cfg.AddOpenBehavior(typeof(ThrottleBehavior<,>));
         });
+        IdiomaDaValidacao.Configurar();
         services.AddValidatorsFromAssembly(typeof(AssemblyMarker).Assembly);
         services.AddScoped<ThrottleDoHarbor>();
         services.AddScoped<AlertaDoHarbor>();
