@@ -413,16 +413,17 @@ Este é o ponto mais traiçoeiro: se a rádio enxergasse todos os ouvintes como 
 docker compose logs --no-color web | grep -v '127.0.0' | tail -5
 ```
 
-(O `grep -v` tira as linhas do teste de saúde do próprio servidor, que mostram `127.0.0.0`.) Na coluna do IP deve aparecer **o seu IP** com o último número zerado (por exemplo `203.0.113.0`: a rádio anonimiza por privacidade), **não** `172.30.250.x`. Depois, peça a **duas pessoas em redes diferentes** (ou você no Wi-Fi e no 4G do celular) para abrir a rádio e tocar ao mesmo tempo: as duas devem ouvir, sem erro.
+(O `grep -v` tira as linhas do teste de saúde do próprio servidor, que mostram `127.0.0.0`.) Na coluna do IP deve aparecer **o seu IP** com o último número zerado (por exemplo `203.0.113.0`: a rádio anonimiza por privacidade), **não** `172.30.250.x`. Depois, peça a **duas pessoas em redes diferentes** (ou você no Wi-Fi e no 4G do celular) para abrir a rádio e tocar ao mesmo tempo: o player das duas deve tocar sem erro. Numa instalação nova ainda não há música, então o som é **silêncio**; repita a escuta com as duas depois do item 6.
 
 **4. Login do Administrador.**
 Abra a página de entrada. Entre com o e-mail que você informou na seção 5.3 e a senha de `secrets/seed_admin_senha`. O sistema pede para **trocar a senha**: troque e guarde a nova no gerenciador.
 
 **5. O player toca e não pausa.**
+**Faça antes o item 6** (enviar uma música e esperar **Aprovada**). Sem nenhuma música aprovada, a rádio toca **silêncio**, e isso é o normal.
 Na página inicial, aperte o play: o som deve começar. Navegue entre as páginas do site (Grade, Mural): **o som não pode parar**. Deixe tocando por **30 minutos** sem cortes (é o teste do Caddy com o stream; o endereço direto é `https://radio.exemplo.com.br/stream/radio.mp3`).
 
 **6. Enviar uma música (biblioteca).**
-Entre como Administrador ou Locutor, abra **Biblioteca** e envie um MP3 de **30 segundos a 20 minutos** e **até 250 MiB** (fora disso o envio é recusado). O status deve ir de "Aguardando" a **Aprovada** em instantes (o antivírus e o conversor trabalham nele). Use a **pré-escuta** para ouvir. Depois de aprovada, a música entra na rotação e toca sozinha em algum momento: acompanhe em "Tocando agora".
+Entre como Administrador ou Locutor, abra **Biblioteca** e envie um MP3 de **30 segundos a 30 minutos** e **até 250 MiB** (fora disso o envio é recusado). O status deve ir de "Aguardando" a **Aprovada** em instantes (o antivírus e o conversor trabalham nele; uma música longa pode levar alguns minutos). Use a **pré-escuta** para ouvir. Depois de aprovada, a música entra na rotação e toca sozinha em algum momento: acompanhe em "Tocando agora".
 
 **7. Pedido de música (opcional, mas recomendado).**
 Como ouvinte, faça um pedido; como Administrador, abra a fila de moderação e escolha **Aprovar com mídia**, apontando a música da biblioteca. O pedido aprovado deve tocar sozinho.
@@ -526,7 +527,7 @@ Só faça esta seção se vai ter locutor transmitindo ao vivo com um programa c
 
 ## 12. Atualizar a rádio
 
-Atualizar derruba a rádio **por cerca de 1 minuto** (a API e o site); o som continua tocando pela playlist local do servidor de áudio enquanto isso. Escolha um horário calmo.
+Atualizar derruba a API e o site **por cerca de 1 minuto**. A música que já está tocando continua; se ela acabar antes de a API voltar, a rádio fica em **silêncio** até lá. Quando a versão nova também mexe no servidor de áudio, a transmissão cai por um momento. Escolha um horário calmo.
 
 ```bash
 cd /opt/webradio
