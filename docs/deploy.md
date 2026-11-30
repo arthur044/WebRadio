@@ -422,7 +422,7 @@ Abra a página de entrada. Entre com o e-mail que você informou na seção 5.3 
 Na página inicial, aperte o play: o som deve começar. Navegue entre as páginas do site (Grade, Mural): **o som não pode parar**. Deixe tocando por **30 minutos** sem cortes (é o teste do Caddy com o stream; o endereço direto é `https://radio.exemplo.com.br/stream/radio.mp3`).
 
 **6. Enviar uma música (biblioteca).**
-Entre como Administrador ou Locutor, abra **Biblioteca** e envie um MP3 de **30 segundos a 20 minutos** e **até 250 MiB** (fora disso o envio é recusado). O status deve ir de "Aguardando" a **Aprovada** em instantes (o antivírus e o conversor trabalham nele). Use a **pré-escuta** para ouvir. Depois de aprovada, a música entra na rotação e toca sozinha em algum momento: acompanhe em "Tocando agora".
+Entre como Administrador ou Locutor, abra **Biblioteca** e envie um MP3 de **30 segundos a 30 minutos** e **até 250 MiB** (fora disso o envio é recusado). O status deve ir de "Aguardando" a **Aprovada** em instantes (o antivírus e o conversor trabalham nele). Use a **pré-escuta** para ouvir. Depois de aprovada, a música entra na rotação e toca sozinha em algum momento: acompanhe em "Tocando agora".
 
 **7. Pedido de música (opcional, mas recomendado).**
 Como ouvinte, faça um pedido; como Administrador, abra a fila de moderação e escolha **Aprovar com mídia**, apontando a música da biblioteca. O pedido aprovado deve tocar sozinho.
@@ -526,7 +526,7 @@ Só faça esta seção se vai ter locutor transmitindo ao vivo com um programa c
 
 ## 12. Atualizar a rádio
 
-Atualizar derruba a rádio **por cerca de 1 minuto** (a API e o site); o som continua tocando pela playlist local do servidor de áudio enquanto isso. Escolha um horário calmo.
+Atualizar derruba a rádio **por cerca de 1 minuto** (a API e o site); a transmissão continua no ar, mas em silêncio, até a API voltar. Escolha um horário calmo.
 
 ```bash
 cd /opt/webradio
