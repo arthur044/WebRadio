@@ -617,9 +617,9 @@ public sealed class PipelineDeMidiaTests
     }
 
     [Theory]
-    [InlineData(0.5, 1, 60)] // vinheta: mínimo 1 s
-    [InlineData(61, 1, 60)] // vinheta: máximo 60 s
-    public async Task Duracao_da_SAIDA_fora_do_limite_do_tipo_rejeita_e_nada_vai_a_midia(double segundos, int minimo, int maximo)
+    [InlineData(0.5)] // vinheta: mínimo 1 s
+    [InlineData(61)] // vinheta: máximo 60 s
+    public async Task Duracao_da_SAIDA_fora_do_limite_do_tipo_rejeita_e_nada_vai_a_midia(double segundos)
     {
         var c = new Cena();
         var m = c.Pendente();
@@ -629,7 +629,7 @@ public sealed class PipelineDeMidiaTests
 
         var r = c.Recarregar(m.Id);
         Assert.Equal(StatusSanitizacao.Rejeitado, r.StatusSanitizacao);
-        Assert.Contains($"{minimo}s a {maximo}s", r.MotivoRejeicao);
+        Assert.Equal("Duração fora do limite: a vinheta deve ter de 1 segundo a 1 minuto.", r.MotivoRejeicao);
         Assert.Empty(c.F.Storage.Puts);
     }
 

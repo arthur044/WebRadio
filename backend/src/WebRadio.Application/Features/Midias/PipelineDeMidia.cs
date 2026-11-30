@@ -316,7 +316,7 @@ public sealed class PipelineDeMidia(
         var duracaoMax = limite.DuracaoMaxima.TotalSeconds;
         if ((double)duracao.Value < duracaoMin || (double)duracao.Value > duracaoMax)
         {
-            await RejeitarAsync(midia, $"duração fora do limite de {duracaoMin:0}s a {duracaoMax:0}s para {midia.TipoMidia}", apagarObjeto: true, ct);
+            await RejeitarAsync(midia, MotivosRejeicao.DuracaoForaDoLimite(midia.TipoMidia, limite), apagarObjeto: true, ct);
             return;
         }
 

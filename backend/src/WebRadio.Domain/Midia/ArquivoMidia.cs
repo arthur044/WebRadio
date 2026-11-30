@@ -9,6 +9,28 @@ public static class MotivosRejeicao
 {
     /// <summary>O dono (ou o Admin) desistiu do envio em <c>AguardandoUpload</c> (08 v1.5).</summary>
     public const string EnvioCancelado = "Envio cancelado.";
+
+    /// <summary>Texto que a biblioteca mostra a quem enviou: nome do tipo e limites em minutos e segundos.</summary>
+    public static string DuracaoForaDoLimite(TipoMidia tipo, LimiteMidia limite)
+    {
+        var midia = tipo switch
+        {
+            TipoMidia.Vinheta => "a vinheta",
+            TipoMidia.Comercial => "o comercial",
+            TipoMidia.Musica => "a música",
+            _ => throw new ArgumentOutOfRangeException(nameof(tipo)),
+        };
+        return $"Duração fora do limite: {midia} deve ter de {PorExtenso(limite.DuracaoMinima)} a {PorExtenso(limite.DuracaoMaxima)}.";
+    }
+
+    private static string PorExtenso(TimeSpan duracao)
+    {
+        var (minutos, segundos) = Math.DivRem((long)duracao.TotalSeconds, 60);
+        var emMinutos = minutos == 1 ? "1 minuto" : $"{minutos} minutos";
+        var emSegundos = segundos == 1 ? "1 segundo" : $"{segundos} segundos";
+        if (minutos == 0) return emSegundos;
+        return segundos == 0 ? emMinutos : $"{emMinutos} e {emSegundos}";
+    }
 }
 
 /// <summary>
@@ -309,7 +331,7 @@ public sealed class ArquivoMidia : Entidade
         var duracao = TimeSpan.FromSeconds((double)duracaoSegundos);
         if (duracao < limite.DuracaoMinima || duracao > limite.DuracaoMaxima)
         {
-            Rejeitar($"duração ({duracao}) fora do limite [{limite.DuracaoMinima}, {limite.DuracaoMaxima}] para {TipoMidia}", agora);
+            Rejeitar(MotivosRejeicao.DuracaoForaDoLimite(TipoMidia, limite), agora);
             return;
         }
 
