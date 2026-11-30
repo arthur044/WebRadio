@@ -274,7 +274,7 @@ services:
       - { source: minio_worker_access_key, target: Storage__AccessKey }
       - { source: minio_worker_secret_key, target: Storage__SecretKey }
     tmpfs: [/tmp]
-    # O tmpfs do job conta no cgroup de quem escreve (o Worker): daí os 768m (E4-D1; a saída de até ~30 MB e o buffer do upload entram também).
+    # O tmpfs do job conta no cgroup de quem escreve (o Worker): daí os 768m (E4-D1; a saída de até ~45 MB e o buffer do upload entram também).
     volumes: [sanitizer-jobs:/jobs]
     networks: [dados, antivirus]
     cpus: 1
@@ -457,8 +457,8 @@ services:
       TZ: UTC
     secrets: [playout_token, icecast_source_password]
     volumes:
+      # Sem playlist local em produção (08 E4-D16): sem música, silêncio. O volume dos tons e o ROTACAO_LOCAL=1 ficam no dev.yml e no ci-prod.yml.
       - ./infra/liquidsoap/radio.liq:/etc/liquidsoap/radio.liq:ro
-      - ./infra/liquidsoap/playlist-teste:/musica-teste:ro
     tmpfs: ["/tmp:uid=100,gid=101"]
     # Só a rede playout: o Liquidsoap NÃO alcança sqlserver nem redis (DoD da F16).
     networks: [playout]
