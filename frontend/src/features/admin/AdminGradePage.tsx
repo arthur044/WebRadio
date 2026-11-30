@@ -10,6 +10,7 @@ import { useGradeDaSemana } from '../grade/useGradeDaSemana'
 import { useSemanaSelecionada } from '../grade/useSemanaSelecionada'
 import { ProgramaForm } from './ProgramaForm'
 import { useLocutores } from './useLocutores'
+import { useProximosProgramas } from './useProximosProgramas'
 
 type Modo = { tipo: 'fechado' } | { tipo: 'novo' } | { tipo: 'editar'; id: string }
 
@@ -48,6 +49,8 @@ export function AdminGradePage() {
     refetchOnReconnect: false,
     retry: false,
   })
+
+  const proximos = useProximosProgramas(modo.tipo === 'novo')
 
   const cancelar = useMutation({
     mutationFn: (id: string) =>
@@ -139,6 +142,8 @@ export function AdminGradePage() {
           programa={null}
           etag={null}
           locutores={locutores.data ?? []}
+          // Sem a grade (erro), a sugestão sai de agora; a API ainda recusa o conflito.
+          proximos={proximos.data ?? (proximos.isError ? [] : undefined)}
           avisoInicial={null}
           onSalvo={aoSalvar}
           onDescartar={() => abrir({ tipo: 'fechado' })}

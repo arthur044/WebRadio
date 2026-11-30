@@ -49,7 +49,9 @@ describe('periodoParaUtc', () => {
     expect(periodoParaUtc('2026-11-08', '2026-11-01')).toEqual({
       erro: 'A data final não pode ser anterior à inicial.',
     })
-    expect(periodoParaUtc('', '2026-11-01')).toEqual({ erro: 'Informe as duas datas.' })
+    expect(periodoParaUtc('', '2026-11-01')).toEqual({
+      erro: 'Informe as duas datas (dd/mm/aaaa).',
+    })
   })
 })
 
@@ -85,8 +87,8 @@ describe('Mais tocadas (E4-P05)', () => {
     )
     renderPagina()
 
-    expect(screen.getByLabelText('De')).toHaveValue('2026-10-10')
-    expect(screen.getByLabelText('Até')).toHaveValue('2026-11-08')
+    expect(screen.getByLabelText('De')).toHaveValue('10/10/2026')
+    expect(screen.getByLabelText('Até')).toHaveValue('08/11/2026')
     await screen.findByText('Aquarela')
     expect(chamadas).toEqual([
       '/relatorios/mais-tocadas?de=2026-10-10T03%3A00%3A00Z&ate=2026-11-09T03%3A00%3A00Z',
@@ -129,7 +131,7 @@ describe('Mais tocadas (E4-P05)', () => {
     await screen.findByText('Nenhuma reprodução neste período.')
     chamadas.length = 0
 
-    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2025-01-01' } })
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '01/01/2025' } })
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/até 366 dias/)
     expect(chamadas).toEqual([])
@@ -140,7 +142,7 @@ describe('Mais tocadas (E4-P05)', () => {
     renderPagina()
     await screen.findByText('Nenhuma reprodução neste período.')
 
-    fireEvent.change(screen.getByLabelText('De'), { target: { value: '2026-11-01' } })
+    fireEvent.change(screen.getByLabelText('De'), { target: { value: '01/11/2026' } })
 
     await waitFor(() =>
       expect(chamadas.at(-1)).toBe(

@@ -2,8 +2,15 @@ import { useState, type FormEvent } from 'react'
 import { apiFetchComEtag } from '../../shared/api/httpClient'
 import { descreverErro, semVersao, type ErroDescrito } from '../../shared/api/descreverErro'
 import type { ProgramaDto, ProgramaRequest } from '../../shared/api/types'
-import { campoLocalBrasiliaParaUtc, utcParaCampoLocalBrasilia } from '../../shared/lib/timezone'
+import {
+  DATA_HORA_VAZIA,
+  dataHoraDeUtc,
+  utcDeDataHora,
+  type DataHora,
+} from '../../shared/lib/dataHora'
+import { CampoDataHora } from '../../shared/ui/CampoDataHora'
 import { ConflitoDeGrade } from './ConflitoDeGrade'
+import { fimSugerido, inicioSugerido } from './sugestaoDeHorario'
 import type { LocutorOpcao } from './useLocutores'
 
 const HORA_MS = 3_600_000
@@ -20,6 +27,8 @@ interface ProgramaFormProps {
   /** ETag lido no `GET /programas/{id}`; vai no `If-Match` do `PUT`. `null` no programa novo. */
   etag: string | null
   locutores: LocutorOpcao[]
+  /** Programas de agora em diante, para sugerir o horário do programa novo; `undefined` enquanto carregam. */
+  proximos?: ProgramaDto[]
   /** Aviso que sobreviveu a uma recarga (412, transição inválida): o formulário é remontado. */
   avisoInicial: string | null
   onSalvo: (mensagem: string) => void
@@ -28,13 +37,26 @@ interface ProgramaFormProps {
   onRecarregar: (erro: ErroDescrito) => void
 }
 
-/** Próxima hora cheia de Brasília, no formato do `<input type="datetime-local">`. */
-function proximaHoraCheia(): { inicio: string; fim: string } {
-  const proxima = (Math.floor(Date.now() / HORA_MS) + 1) * HORA_MS
-  return {
-    inicio: utcParaCampoLocalBrasilia(new Date(proxima).toISOString()),
-    fim: utcParaCampoLocalBrasilia(new Date(proxima + HORA_MS).toISOString()),
-  }
+/**
+ * Horário mostrado no formulário (P20): o que o Admin digitou ou, no programa novo, a sugestão para os campos em que
+ * ele não mexeu. O fim sugerido acompanha o início digitado.
+ */
+function horarios(
+  inicioDigitado: DataHora | null,
+  fimDigitado: DataHora | null,
+  proximos: ProgramaDto[] | undefined,
+  agoraMs: number,
+): { inicio: DataHora; fim: DataHora } {
+  const sugestao = (ms: number) => dataHoraDeUtc(new Date(ms).toISOString())
+  const inicio =
+    inicioDigitado ?? (proximos ? sugestao(inicioSugerido(proximos, agoraMs)) : DATA_HORA_VAZIA)
+  const inicioUtc = utcDeDataHora(inicio)
+  const fim =
+    fimDigitado ??
+    (proximos && inicioUtc !== null
+      ? sugestao(fimSugerido(proximos, Date.parse(inicioUtc)))
+      : DATA_HORA_VAZIA)
+  return { inicio, fim }
 }
 
 /** As regras de texto e de horário do `01 §2.3`, para o Admin ver o erro sem uma ida à API. */
@@ -51,8 +73,8 @@ function validar(
     erros.descricao = 'A descrição tem no máximo 1000 caracteres.'
   }
   if (valores.locutorId === '') erros.locutorId = 'Escolha o locutor.'
-  if (inicioUtc === null) erros.inicioUtc = 'Informe o início.'
-  if (fimUtc === null) erros.fimUtc = 'Informe o fim.'
+  if (inicioUtc === null) erros.inicioUtc = 'Informe o início (dd/mm/aaaa e hh:mm).'
+  if (fimUtc === null) erros.fimUtc = 'Informe o fim (dd/mm/aaaa e hh:mm).'
 
   if (inicioUtc !== null && fimUtc !== null) {
     const duracao = new Date(fimUtc).getTime() - new Date(inicioUtc).getTime()
@@ -70,21 +92,23 @@ export function ProgramaForm({
   programa,
   etag,
   locutores,
+  proximos,
   avisoInicial,
   onSalvo,
   onDescartar,
   onRecarregar,
 }: ProgramaFormProps) {
-  const [padrao] = useState(() => (programa ? null : proximaHoraCheia()))
+  const [abertoEm] = useState(() => Date.now())
   const [titulo, setTitulo] = useState(programa?.titulo ?? '')
   const [descricao, setDescricao] = useState(programa?.descricao ?? '')
   const [locutorId, setLocutorId] = useState(programa?.locutor.id ?? '')
-  const [inicio, setInicio] = useState(
-    programa ? utcParaCampoLocalBrasilia(programa.inicioUtc) : padrao!.inicio,
+  const [inicioDigitado, setInicio] = useState<DataHora | null>(() =>
+    programa ? dataHoraDeUtc(programa.inicioUtc) : null,
   )
-  const [fim, setFim] = useState(
-    programa ? utcParaCampoLocalBrasilia(programa.fimUtc) : padrao!.fim,
+  const [fimDigitado, setFim] = useState<DataHora | null>(() =>
+    programa ? dataHoraDeUtc(programa.fimUtc) : null,
   )
+  const { inicio, fim } = horarios(inicioDigitado, fimDigitado, proximos, abertoEm)
   const [erros, setErros] = useState<ErrosDeCampo>({})
   const [erro, setErro] = useState<ErroDescrito | null>(
     avisoInicial
@@ -114,8 +138,10 @@ export function ProgramaForm({
     e.preventDefault()
     setErro(null)
 
-    const inicioUtc = campoLocalBrasiliaParaUtc(inicio)
-    const fimUtc = campoLocalBrasiliaParaUtc(fim)
+    // Recalculado na hora de salvar: um "agora" sugerido há mais de 1 min seria recusado pela API (P20).
+    const aEnviar = horarios(inicioDigitado, fimDigitado, proximos, Date.now())
+    const inicioUtc = utcDeDataHora(aEnviar.inicio)
+    const fimUtc = utcDeDataHora(aEnviar.fim)
     const locais = validar({ titulo, descricao, locutorId }, inicioUtc, fimUtc)
     setErros(locais)
     if (Object.keys(locais).length > 0 || inicioUtc === null || fimUtc === null) return
@@ -230,28 +256,22 @@ export function ProgramaForm({
       </label>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          Início (horário de Brasília)
-          <input
-            type="datetime-local"
-            value={inicio}
-            onChange={(e) => setInicio(e.target.value)}
-            className={entrada}
-            {...campo('inicioUtc')}
-          />
-          {mensagemDoCampo('inicioUtc')}
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Fim (horário de Brasília)
-          <input
-            type="datetime-local"
-            value={fim}
-            onChange={(e) => setFim(e.target.value)}
-            className={entrada}
-            {...campo('fimUtc')}
-          />
-          {mensagemDoCampo('fimUtc')}
-        </label>
+        <CampoDataHora
+          nome="Início"
+          valor={inicio}
+          aoMudar={setInicio}
+          erro={erros.inicioUtc}
+          idErro="erro-inicioUtc"
+          className={entrada}
+        />
+        <CampoDataHora
+          nome="Fim"
+          valor={fim}
+          aoMudar={setFim}
+          erro={erros.fimUtc}
+          idErro="erro-fimUtc"
+          className={entrada}
+        />
       </div>
 
       <div className="flex gap-2">

@@ -25,7 +25,7 @@ function diasEntre(deChave: string, ateChave: string): number {
 }
 
 /**
- * Os dois `<input type="date">` (dia de Brasília, ambos inclusive) como o `[de, ate)` em UTC que a API espera. Devolve a
+ * As duas datas da tela, já como chave `aaaa-mm-dd` (dia de Brasília, ambas inclusive), como o `[de, ate)` em UTC que a API espera. Devolve a
  * mensagem de erro quando o período não vale, em vez de deixar o servidor responder 400.
  */
 export function periodoParaUtc(
@@ -33,7 +33,7 @@ export function periodoParaUtc(
   ateChave: string,
 ): { periodo: PeriodoUtc } | { erro: string } {
   if (!PADRAO_DIA.test(deChave) || !PADRAO_DIA.test(ateChave)) {
-    return { erro: 'Informe as duas datas.' }
+    return { erro: 'Informe as duas datas (dd/mm/aaaa).' }
   }
   if (ateChave < deChave) return { erro: 'A data final não pode ser anterior à inicial.' }
   const dias = diasEntre(deChave, ateChave) + 1
