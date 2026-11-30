@@ -185,9 +185,9 @@ Todos os access tokens emitidos com a chave antiga se tornam inválidos. Usuári
 
 ### Ciclo operacional
 
-WebRadio usa **access tokens de 15 minutos** com **30 segundos de `ClockSkew`** para validação. Portanto:
-- **TTL real + skew = 15 minutos 30 segundos**
-- Após rotação, aguarde **15 minutos e 30 segundos** para garantir que nenhum token antigo ainda será aceito
+WebRadio usa **access tokens de 15 minutos**, validados **sem tolerância de relógio** (`ClockSkew = 0`). Portanto:
+- **TTL real = 15 minutos**
+- Após rotação, aguarde **15 minutos e 30 segundos** (30 s de margem) para garantir que nenhum token antigo ainda será aceito
 
 ### Procedimento
 
@@ -249,7 +249,7 @@ WebRadio usa **access tokens de 15 minutos** com **30 segundos de `ClockSkew`** 
 ### Referências de implementação
 
 - Access token expiration: **15 minutos** (configuração: `ExpiracaoEmMinutos = 15`)
-- Clock skew: **30 segundos** (validação: `ClockSkew = TimeSpan.FromSeconds(30)`)
+- Clock skew: **zero** (validação: `ClockSkew = TimeSpan.Zero`)
 - Arquivo: `backend/src/WebRadio.Api/Program.cs` (token validation parameters)
 - Documentação: [`05-seguranca-auditoria.md` §5.1](../specs/05-seguranca-auditoria.md)
 

@@ -39,7 +39,7 @@ Cliente HTTP: as rotas `/auth/login`, `/auth/registrar`, `/auth/refresh` e `/aut
 
 Limites: `/auth/login` 30/min por IP (era 5; ouvintes atrás de NAT dividem o IP, 00 §174) (**a 31ª tentativa no minuto também responde 401 genérico**, com o mesmo status, corpo e headers de uma senha errada (sem `Retry-After`) e **sem custo de hash**, nunca 429: um status distinto serviria de oráculo, e ser limitado depende só do IP, então não há oráculo de timing por conta; F07a); `/auth/registrar` 3/h por IP; senha de 12 a 128 caracteres, checada contra uma lista local de senhas vazadas (S-B02).
 
-Claims do JWT: `sub` (id), `name`, `role`, `jti`, `iat`, `exp`; `iss = webradio-api`, `aud = webradio`; tolerância de relógio de 30 s.
+Claims do JWT: `sub` (id), `name`, `role`, `jti`, `iat`, `exp`; `iss = webradio-api`, `aud = webradio`; sem tolerância de relógio (P10).
 
 ## 3. Usuários — `/usuarios` (SomenteAdmin)
 
@@ -158,7 +158,7 @@ Eventos servidor → cliente (todos com `eventoId` e `ocorridoEmUtc`; o cliente 
 | `MidiaSanitizada` | `locutores` | `{ midiaId, statusSanitizacao, motivoRejeicao? }` |
 
 No MVP não há métodos cliente → servidor: toda ação passa pela REST (`MaximumReceiveMessageSize` = 1 KB).
-Segurança do hub (S-M08, S-M09): `CloseOnAuthenticationExpiration = true`; mudar o papel, desativar o usuário ou trocar a senha derruba as conexões dele; `listenerId` precisa ser um UUID válido (senão a conexão é recusada); a query string do hub **não** vai para os logs do nginx nem do Serilog.
+Segurança do hub (S-M08, S-M09): `CloseOnAuthenticationExpiration = true`; mudar o papel, desativar o usuário ou trocar a senha derruba as conexões dele; `listenerId` precisa ser um UUID válido (senão a conexão é recusada); sem token a conexão é anônima, mas um token **enviado** que não vale (vencido, revogado, ilegível) recebe **401** na negociação e no WebSocket: o cliente renova o token antes de reconectar (P10); a query string do hub **não** vai para os logs do nginx nem do Serilog.
 
 ## 11. Relatórios — `/relatorios` (SomenteAdmin, Épico 4)
 
