@@ -3,12 +3,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from '../../shared/api/authStore'
 import { apiFetch } from '../../shared/api/httpClient'
 import { descreverErro, type ErroDescrito } from '../../shared/api/descreverErro'
-import { useStreamInfo } from '../player/useStreamInfo'
+import { rotuloDoAgora, useStreamInfo } from '../player/useStreamInfo'
 import { useProgramaAoVivo } from '../grade/useProgramaAoVivo'
 
 const botao = 'border-border rounded-md border px-3 py-2 text-sm font-medium'
 
-/** Se há transmissão ao vivo (`TransmissaoAoVivoAlterada`) e o botão de encerrar o programa em curso. */
+/** O que está no ar (locutor ao vivo ou programação automática) e o botão de encerrar o programa em curso. */
 export function EstadoNoArPainel() {
   const queryClient = useQueryClient()
   const usuario = useAuthStore((s) => s.usuario)
@@ -19,6 +19,18 @@ export function EstadoNoArPainel() {
   const [erro, setErro] = useState<ErroDescrito | null>(null)
 
   const noAr = info.data?.aoVivo?.noAr === true
+  const rotulo = rotuloDoAgora(info.data)
+  let estado: string
+  if (!info.data) {
+    // Sem resposta do `/stream/info` não dá para afirmar nem ao vivo nem programação automática.
+    estado = info.isError
+      ? 'Não foi possível consultar o que está no ar.'
+      : 'Consultando o que está no ar…'
+  } else if (noAr) {
+    estado = rotulo ?? 'Transmissão ao vivo'
+  } else {
+    estado = rotulo ? `Tocando agora: ${rotulo} — programação automática` : 'Programação automática'
+  }
   const emCurso = programa.data ?? null
   // O servidor também confere (403 para quem não é o dono); aqui só evita mostrar o botão a quem não pode usá-lo.
   const podeEncerrar =
@@ -51,9 +63,7 @@ export function EstadoNoArPainel() {
           aria-hidden="true"
           className={`bg-on-air h-2.5 w-2.5 rounded-full ${noAr ? 'animate-pulse' : 'opacity-30'}`}
         />
-        {noAr
-          ? `Transmissão ao vivo${info.data?.aoVivo?.locutorNome ? ` com ${info.data.aoVivo.locutorNome}` : ''}.`
-          : 'Ninguém está transmitindo ao vivo agora.'}
+        {estado}
       </p>
 
       {emCurso ? (

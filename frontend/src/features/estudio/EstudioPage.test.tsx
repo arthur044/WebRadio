@@ -541,7 +541,7 @@ describe('Estúdio: no ar e encerrar programa', () => {
     })
     renderEstudio()
 
-    expect(await screen.findByText('Transmissão ao vivo com Ana.')).toBeInTheDocument()
+    expect(await screen.findByText('Ao vivo com Ana')).toBeInTheDocument()
   })
 
   it('encerra o programa do próprio locutor, depois de confirmar', async () => {
