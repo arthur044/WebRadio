@@ -361,6 +361,8 @@ Você terá, no total, quatro valores: o **endpoint**, o **nome do bucket**, o *
 
 ## 8. Primeira subida
 
+> **Antes de subir, peça ao time uma conferência** (vale também antes de cada atualização da seção 12): o último CI da versão que você vai instalar está verde, inclusive o item de vulnerabilidades (verde não quer dizer "sem falhas conhecidas": nas imagens de terceiros, menos a do Caddy, uma falha de gravidade alta só gera aviso); e se já saiu uma versão do Caddy (o programa do HTTPS) que corrige a falha `CVE-2026-78661`. Essa falha foi liberada por exceção, com prazo até **2026-12-23**. Saiu a correção: o time troca a versão e remove a exceção. Passou da data sem correção: o time precisa renovar a exceção por escrito antes de você subir (issue #178).
+
 ```bash
 cd /opt/webradio
 docker compose up -d --wait
@@ -373,6 +375,8 @@ docker compose ps
 ```
 
 Os serviços que ficam no ar devem aparecer como `healthy` (o `icecast` não tem checagem e aparece só como `Up`). **Quatro serviços são tarefas de uma vez só e terminam sozinhos: aparecem como `Exited (0)` e isso é o normal, não é erro** (`sql-backup-init`, `db-init`, `minio-init` e `migrator`). Se algum ficar `unhealthy` ou ficar reiniciando, olhe o log dele: `docker compose logs --tail 50 <nome-do-serviço>`.
+
+> **Não cole nem envie o log do `liquidsoap` sem tirar o que vem depois do `?` nos endereços:** ele mostra links temporários das músicas inteiros, com a assinatura de acesso (`X-Amz-Signature`). Para ver o log já sem isso: `docker compose logs --tail 50 liquidsoap | sed -E 's#(https?://[^?[:space:]"]*)\?[^[:space:]"]*#\1?REMOVIDO#g'`.
 
 Confira o certificado:
 
