@@ -2,7 +2,7 @@
 # E1-F14 — Icecast próprio (Alpine, sem root). Contexto de build = RAIZ do repositório:
 #   docker build -f infra/icecast/Dockerfile -t webradio-icecast .
 # O icecast.xml NUNCA entra na imagem com senha: o entrypoint o renderiza no tmpfs (/tmp) a partir de /run/secrets.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # icecast 2.5.x; o pacote cria o usuário de sistema "icecast" (uid 100). Versão fixada (B3-09): a base é por digest e o pacote
 # flutuaria mesmo com a base fixada. O repositório do Alpine 3.24 guarda só a revisão corrente: quando uma correção sair (-r1) este build
