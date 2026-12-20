@@ -44,7 +44,7 @@ RUN go mod edit \
       -X github.com/minio/mc/cmd.CommitID=7394ce0dd2a80935aded936b09fa12cbb3cb8096" -o /out/mc . \
  && go version -m /out/mc | grep -E '^\s+dep\s+github.com/klauspost/compress\s+v1\.18\.7(\s|$)'
 
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 COPY --from=mc --chmod=0555 /out/mc /usr/local/bin/mc
 # Pastas criadas antes: um COPY --chmod=0444 de pasta deixaria a própria pasta sem o bit x (intransponível).
 RUN mkdir -p -m 0755 /etc/minio-init/policies
