@@ -417,7 +417,7 @@ Em nenhum caso o segredo entra em `Dockerfile`, `ARG`, camada de imagem, log ou 
 - [ ] CodeQL (*default setup*) ligado para `actions`, `csharp` e `javascript-typescript`. A linguagem `actions` pega script injection e gatilhos perigosos nos próprios workflows.
 - [ ] Dependabot *alerts* e *security updates* ligados; o `dependabot.yml` (Forge) cobre `github-actions`, `nuget`, `npm` e `docker`.
 - [ ] *Private vulnerability reporting* ligado + `SECURITY.md` explicando como reportar em privado.
-- [ ] Achados **em código já implementado e ainda não corrigido** vão para um *draft security advisory* privado (ou para o `maestri`), não para arquivo versionado. O `05` descreve requisitos de projeto e continua público.
+- [ ] Achados **em código já implementado e ainda não corrigido** vão para um *draft security advisory* privado (ou, entre os agentes, por `orca orchestration`; antes era o `maestri`), não para arquivo versionado. O `05` descreve requisitos de projeto e continua público.
 
 ### 9.7 Orçamento
 - [ ] ~~Orçamento de 2.000 min/mês~~ (não vale mais: Actions em repositório público não consomem minutos). Mesmo assim, manter o escopo abaixo para o PR não ficar lento.
