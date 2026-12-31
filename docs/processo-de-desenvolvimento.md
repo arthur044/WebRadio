@@ -188,20 +188,27 @@ Critério de aceite: script de migration aprovado, índices corretos, collation 
 
 ## Checks obrigatórios na CI
 
-O CI roda os jobs abaixo em todo PR. O GitHub só **bloqueia** o merge por `seguranca` e `backend-unit`; os outros são exigidos pela regra do time.
+O CI (`.github/workflows/ci.yml`) roda os jobs abaixo em todo PR. O GitHub só **bloqueia** o merge por `seguranca` e `backend-unit`; os outros são exigidos pela regra do time.
 
 | Job | O que roda | Falha em |
 |-----|-----------|----------|
-| `seguranca` | gitleaks no histórico inteiro; grep de segredo no `.env.example` (o grep entra com o PR #31) | segredo em claro, credencial no git |
+| `seguranca` | gitleaks no histórico inteiro, grep de segredo no `.env.example` e paridade dos segredos (`verificar-paridade-segredos.sh`) | segredo em claro, credencial no git, gerador de segredos divergente |
+| `mudancas` | decide se o PR é só de Markdown (ver abaixo) | nunca bloqueia: se quebrar, todos os jobs rodam |
 | `backend-unit` | build, testes unitários e de arquitetura | código quebrado, regra de camada violada |
-| `backend-sql` | testes que precisam de SQL Server e Redis reais; falha se algum for pulado | comportamento incorreto com banco real |
-| `ddl-check` | compara `03-schema-sqlserver.sql` com o script das migrations do EF | spec e migrations divergentes |
+| `backend-sql` | testes que precisam de SQL Server, Redis e MinIO reais; falha se algum for pulado | comportamento incorreto com banco real |
+| `ddl-check` | compara `03-schema-sqlserver.sql` com o script das migrations do EF; roda o `backup-check.sh` | spec e migrations divergentes |
 | `frontend` | ESLint, testes Vitest, `tsc` e build do Vite | lint, tipos, testes |
-| `infra-testes` | `teste.sh` do Icecast e do Liquidsoap | regressão no playout |
-| `compose-smoke` | sobe o stack inteiro e roda `infra/scripts/smoke-compose.sh` | serviço que não sobe, isolamento de rede, bypass da porta interna |
-| `vulnerabilidades` | `dotnet list package --vulnerable`, `npm audit` e `trivy` nas imagens construídas | dependência ou imagem com vulnerabilidade alta ou crítica |
+| `infra-testes` | matriz com um job por `teste.sh`: Liquidsoap (ao vivo), Liquidsoap (playout), sanitizer, harbor-borda, Icecast + minio-init; aparecem como `Infra (<nome>)` | regressão no playout ou nos serviços de infra |
+| `vulnerabilidades` | `dotnet list package --vulnerable`, `npm audit` e `trivy` nas imagens construídas; roda também no cron semanal | dependência ou imagem com vulnerabilidade corrigível |
+| `compose-smoke` | sobe o stack de dev e roda `smoke-compose.sh`, `smoke-ao-vivo.sh`, `smoke-pedidos.sh` e o Playwright completo | serviço que não sobe, isolamento de rede, bypass da porta interna, fluxo quebrado |
+| `compose-midia` | stack de dev próprio e `smoke-midia.sh` (Épico 4) com `SMOKE_MIDIA_SOZINHO=1` | upload, sanitização ou playout de mídia quebrados |
+| `e2e-preview` | Playwright no preview do build e2e, com rotas mockadas (sem o stack) | regressão no frontend em fluxos mockados |
+| `compose-producao` | base de produção atrás do Caddy com `tls internal`: `smoke-compose.sh`, `smoke-borda.sh`, `smoke-backup.sh` | portas expostas, IP real do cliente, HSTS, login por https |
+| `backup-restauracao` | `backup-restore-check.sh`: restauração num servidor novo com restic, MinIO e SQL Server reais | backup que não restaura |
 
-Além desses, o GitHub roda o CodeQL. Os jobs `backend-sql`, `ddl-check`, `frontend`, `infra-testes` e `vulnerabilidades` entram com o PR #31; antes dele, só `seguranca`, `backend-unit` e `compose-smoke` existem. O Playwright ainda não roda no CI.
+`compose-smoke`, `compose-midia` e `e2e-preview` rodam em paralelo. Os jobs que constroem imagens usam `infra/scripts/build-com-cache.sh`, com cache de camadas só para os serviços da variável `CACHE_SERVICOS` (sem api, worker, migrator e web, cujo cache do SDK custava mais do que economizava). Além desses jobs, o GitHub roda o CodeQL.
+
+**PR só de Markdown.** Se todos os arquivos do PR terminam em `.md`, o `mudancas` devolve `codigo=false` e só `seguranca` e `mudancas` rodam; os outros aparecem como pulados, e job pulado conta como sucesso no check obrigatório. Basta um arquivo que não seja `.md` para tudo rodar. Na `main` (push) nada é pulado.
 
 Se um dos dois checks obrigatórios falhar, o GitHub bloqueia o merge. Se outro job falhar, o merge não é feito até a correção, por regra do time.
 
