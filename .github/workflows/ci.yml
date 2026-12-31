@@ -100,7 +100,9 @@ jobs:
           # Fora de PR (push na main, cron): roda tudo.
           if [ "${EVENTO}" != "pull_request" ]; then echo "codigo=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           # O checkout de PR é o merge commit: HEAD^1 é a main de agora, então o diff é exatamente o que o PR traz. Falha de git = roda tudo.
-          if ! arquivos="$(git diff --name-only HEAD^1 HEAD)"; then echo "codigo=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # --no-renames: um rename lista os DOIS caminhos (senão x.sql -> x.md apareceria só como x.md e pularia tudo). quotePath=false: acento sai
+          # como está (com aspas o caminho não terminaria em .md e rodaria tudo, o que é seguro, mas pularia à toa).
+          if ! arquivos="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"; then echo "codigo=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           fora="$(grep -vE '\.md$' <<<"${arquivos}" || true)"
           if [ -z "${arquivos}" ] || [ -n "${fora}" ]; then
             echo "codigo=true" >> "$GITHUB_OUTPUT"
