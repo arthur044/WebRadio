@@ -30,7 +30,7 @@ env:
   TRIVY_VERSION: "0.75.0"
   TRIVY_SHA256: "c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f"
   # Imagem do SQL Server dos testes (backend-sql e ddl-check): a mesma, por digest, do docker-compose.yml.
-  MSSQL_IMAGEM: "mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f"
+  MSSQL_IMAGEM: "mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff"
 
 jobs:
   seguranca:
@@ -228,37 +228,54 @@ jobs:
         if: always()
         run: docker rm -f mssql-teste redis-teste minio-teste >/dev/null 2>&1 || true
 
-  # B3-01: os dois teste.sh de infraestrutura (hardening do Icecast e playout do Liquidsoap) não rodavam em nenhum job.
-  # O do Liquidsoap usa a imagem webradio-icecast:teste que o do Icecast constrói: a ordem importa.
+  # B3-01: os teste.sh de infraestrutura (hardening do Icecast, playout do Liquidsoap, harbor-borda, sanitizer e minio-init).
+  # CI Win: um job por teste.sh, em paralelo (antes eram passos em série num só job, ~12 min). Cada script constrói as imagens
+  # de que precisa (o do Liquidsoap constrói também a do Icecast), então nenhum depende de outro. O do Liquidsoap, o mais
+  # longo (~8 min), roda em duas metades (LIQUIDSOAP_PARTE): playout e ao vivo. O nome do job fica no check do PR.
   infra-testes:
-    name: Infra (teste.sh do Icecast, do Liquidsoap e do harbor-borda)
+    name: Infra (${{ matrix.nome }})
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
     needs: seguranca
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      # Um teste quebrado não cancela os outros: cada um dá o seu resultado na mesma rodada.
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Liquidsoap, ao vivo
+            script: infra/liquidsoap/teste.sh
+            parte: ao-vivo
+          - nome: Liquidsoap, playout
+            script: infra/liquidsoap/teste.sh
+            parte: playout
+          - nome: sanitizer
+            script: infra/sanitizer/teste.sh
+          - nome: harbor-borda
+            script: infra/harbor-borda/teste.sh
+          - nome: Icecast e minio-init
+            script: infra/icecast/teste.sh
+            # minio-init com um mc de mentira (sem Docker): segredo iniciado em '-' recusado sem imprimir o valor, saída do mc fora do log, `--` antes dos argumentos.
+            depois: infra/minio/teste.sh
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: infra/icecast/teste.sh
-        run: infra/icecast/teste.sh
+      - name: ${{ matrix.script }}
+        env:
+          LIQUIDSOAP_PARTE: ${{ matrix.parte }}
+          SCRIPT: ${{ matrix.script }}
+        run: '"${SCRIPT}"'
 
-      - name: infra/liquidsoap/teste.sh
-        run: infra/liquidsoap/teste.sh
-
-      - name: infra/harbor-borda/teste.sh
-        run: infra/harbor-borda/teste.sh
-
-      - name: infra/sanitizer/teste.sh
-        run: infra/sanitizer/teste.sh
-
-      # minio-init com um mc de mentira (sem Docker): segredo iniciado em '-' recusado sem imprimir o valor, saída do mc fora do log, `--` antes dos argumentos.
-      - name: infra/minio/teste.sh
-        run: infra/minio/teste.sh
+      - name: ${{ matrix.depois }}
+        if: matrix.depois != ''
+        env:
+          SCRIPT: ${{ matrix.depois }}
+        run: '"${SCRIPT}"'
 
   # F17: o 03-schema-sqlserver.sql (contrato, ADR D14) e as migrations do EF precisam gerar o MESMO schema. Dois bancos
   # descartáveis no SQL Server do próprio job; o resultado (catálogo e diff) vai para o resumo do job, para o Atlas.
@@ -422,7 +439,7 @@ jobs:
         run: |
           set -euo pipefail
           falhas=0
-          for imagem in webradio-api:local webradio-worker:local webradio-migrator:local webradio-web:local webradio-icecast:local webradio-liquidsoap:local webradio-harbor-borda:local webradio-sanitizer:local webradio-minio-init:local webradio-backup:local; do
+          for imagem in webradio-api:local webradio-worker:local webradio-migrator:local webradio-web:local webradio-icecast:local webradio-liquidsoap:local webradio-harbor-borda:local webradio-sanitizer:local webradio-minio-init:local webradio-backup:local webradio-edge:local; do
             echo "== ${imagem}"
             trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "${imagem}" || falhas=$((falhas + 1))
           done
@@ -439,18 +456,8 @@ jobs:
           # (nginx, a única imagem publicada para fora) também é imagem própria agora e está no passo estrito acima.
           # E4-F06: o passo bloqueia POR PADRÃO (hoje sqlserver, redis, minio e clamav/clamav); só as imagens listadas aqui são informativas (o alpine do minio-init, 0 CRITICAL).
           informativas="alpine"
-          # E5-F02 (Sentinel, MÉDIO no #168): o Caddy é o ÚNICO contêiner exposto à internet, então HIGH corrigível também QUEBRA o job para ele (como o harbor-borda, que é imagem própria).
-          # Exceção NOMINAL, aceita em 2026-11-23: CVE-2026-78661 (golang.org/x/net/html 0.60.0, DoS por texto quadrático no PARSER de HTML; corrigido em 0.62.0, sem imagem do Caddy que o traga:
-          # a 2.11.9-alpine é a mais nova). Não é alcançável aqui: o Caddyfile só usa reverse_proxy, header, log e tls; nenhum módulo que lê HTML de terceiros (templates, file_server browse) está ligado,
-          # e o reverse_proxy não interpreta o corpo do upstream. A exceção TEM PRAZO (aceito_ate): passada a data, ela deixa de valer e o passo quebra (o cron semanal acusa), até alguém trocar o
-          # digest por uma imagem com x/net >= 0.62.0 ou renovar o prazo com nova justificativa (o Dependabot NÃO acompanha imagem de compose: a troca é manual; o E5-S01 a confere).
-          bloqueia_alto="caddy"
-          aceitos_caddy="CVE-2026-78661"
-          aceito_ate="2026-12-23"
-          if [ "$(date -u +%F)" \> "${aceito_ate}" ]; then
-            echo "::warning::A exceção ${aceitos_caddy} do caddy venceu em ${aceito_ate}: ela deixa de valer neste passo."
-            aceitos_caddy=""
-          fi
+          # E5-F02 (Sentinel, MÉDIO no #168): o Caddy é o ÚNICO contêiner exposto à internet e por isso HIGH corrigível também quebra o job para ele. Desde 2026-12-31 (#220) o edge
+          # é imagem própria (infra/edge/Dockerfile, caddy compilado com Go 1.27.5 e x/net 0.64.0) e está no passo estrito acima; a exceção do CVE-2026-78661 deixou de existir.
           {
             echo "### Imagens de terceiros do compose (com correção disponível)"
             echo "| Imagem | HIGH | CRITICAL | CRITICAL quebra o job |"
@@ -461,9 +468,8 @@ jobs:
           for imagem in $(grep -hoE 'image: [^ ]+@sha256:[0-9a-f]+' docker-compose.yml | awk '{print $2}' | sort -u); do
             nome="${imagem%%@*}"
             nome="${nome%%:*}"
-            ignorar=""; [ "${nome}" = "caddy" ] && ignorar="${aceitos_caddy}"
             contagem="$(trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format json "${imagem}" 2>/dev/null \
-              | IGNORAR="${ignorar}" python3 -c "import json,os,sys; d=json.load(sys.stdin); ign=set(filter(None, os.environ.get('IGNORAR','').split(','))); v=[x for r in d.get('Results',[]) for x in (r.get('Vulnerabilities') or []) if x['VulnerabilityID'] not in ign]; print(sum(x['Severity']=='HIGH' for x in v), sum(x['Severity']=='CRITICAL' for x in v))" || echo "? ?")"
+              | python3 -c "import json,os,sys; d=json.load(sys.stdin); ign=set(filter(None, os.environ.get('IGNORAR','').split(','))); v=[x for r in d.get('Results',[]) for x in (r.get('Vulnerabilities') or []) if x['VulnerabilityID'] not in ign]; print(sum(x['Severity']=='HIGH' for x in v), sum(x['Severity']=='CRITICAL' for x in v))" || echo "? ?")"
             read -r altas criticas <<<"${contagem}"
             case " ${informativas} " in *" ${nome} "*) bloqueia="não" ;; *) bloqueia="sim" ;; esac
             echo "| \`${nome}\` | ${altas} | ${criticas} | ${bloqueia} |" >> "$GITHUB_STEP_SUMMARY"
@@ -476,12 +482,6 @@ jobs:
             if [ "${altas}" != "0" ] || [ "${criticas}" != "0" ]; then
               echo "::warning::${nome}: ${altas} HIGH, ${criticas} CRITICAL com correção disponível (imagem de terceiros, sem build aqui)."
             fi
-            case " ${bloqueia_alto} " in *" ${nome} "*)
-              if [ "${altas}" != "0" ]; then
-                echo "::error::${nome}: ${altas} HIGH com correção disponível (imagem exposta à internet: HIGH também quebra; exceção só para ${ignorar:-nenhuma}). Troque o digest no docker-compose.yml."
-                quebradas=$((quebradas + 1))
-              fi ;;
-            esac
             if [ "${bloqueia}" = "sim" ] && [ "${criticas}" != "0" ]; then
               echo "::error::${nome}: ${criticas} CRITICAL com correção disponível. Troque o digest no docker-compose.yml."
               quebradas=$((quebradas + 1))

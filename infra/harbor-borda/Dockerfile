@@ -9,5 +9,6 @@ FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:b5047b9b76845eac124358
 # falha em vez de passar com o pacote vulnerável. Remover este bloco (USER root, apk e o USER 101 de volta) quando a base fixada trouxer as
 # versões corrigidas; num bump da base (Dependabot), se o trivy estiver limpo sem o bloco, ele sai no mesmo PR. Manter igual ao do frontend.
 USER root
-RUN apk add --no-cache --upgrade 'libexpat>=2.9.0-r0' 'libx11>=1.8.14-r0' 'brotli-libs>=1.2.1-r0' 'curl>=8.23.0-r0' 'libcurl>=8.23.0-r0' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'libxslt>=1.1.43-r4'
+# 2026-12-31 (#220): busybox CVE-2026-124747 e libssl3/libcrypto3 CVE-2026-107494 vêm pelo `apk upgrade` (todos os pacotes da base na revisão corrente).
+RUN apk upgrade --no-cache && apk add --no-cache --upgrade 'libexpat>=2.9.0-r0' 'libx11>=1.8.14-r0' 'brotli-libs>=1.2.1-r0' 'curl>=8.23.0-r0' 'libcurl>=8.23.0-r0' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'libxslt>=1.1.43-r4'
 USER 101
