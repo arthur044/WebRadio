@@ -62,7 +62,8 @@ public sealed record ProximaDoPlayoutQuery(Guid Instancia) : IRequest<ProximaFai
 
 /// <summary>
 /// 08 E4-D5 e E4-D4. Primeiro o pedido (uma instrução SQL que captura e marca); sem pedido, a rotação da biblioteca: o tipo por peso, e dentro do tipo as três buscas do Atlas, parando na primeira que
-/// devolve. Tipo sem candidata sai do sorteio; nenhum tipo com candidata → <c>null</c> (204: a playlist local assume). A faixa devolvida vira a "em voo".
+/// devolve. Tipo sem candidata sai do sorteio. Nenhum tipo com OUTRA candidata → a própria faixa em voo volta (v1.9: repete em vez de calar); <c>null</c> (204: silêncio, E4-D16) só sem faixa tocável
+/// na biblioteca. A faixa devolvida vira a "em voo".
 /// </summary>
 public sealed class ProximaDoPlayoutHandler(
     IFilaDoPlayout fila,
@@ -119,7 +120,12 @@ public sealed class ProximaDoPlayoutHandler(
             restantes.Remove(tipo);
         }
 
-        return null;
+        // E4-D4 v1.9: as três buscas excluem a faixa em voo, então chegar aqui com ela ainda tocável quer dizer que ela é a única (biblioteca de uma faixa).
+        // Ela continua "em voo": não há o que redefinir além de renovar a validade.
+        if (voo == Guid.Empty) return null;
+        var repetida = await MontarAsync(voo, pedidoId: null, titulo: null, artista: null, ct, [.. Enum.GetValues<TipoMidia>().Where(t => o.Peso(t) > 0)]);
+        if (repetida is not null) await emVoo.DefinirAsync(voo, ct);
+        return repetida;
     }
 
     private TipoMidia EscolherTipo(List<TipoMidia> restantes, RotacaoOptions o)
@@ -135,10 +141,13 @@ public sealed class ProximaDoPlayoutHandler(
         return restantes[^1];
     }
 
-    /// <summary>Carrega o bucket e a chave pela PK e assina a URL interna. Título e artista da rotação já vêm do índice; o do pedido vem da mídia.</summary>
-    private async Task<ProximaFaixaDto?> MontarAsync(Guid midiaId, Guid? pedidoId, string? titulo, string? artista, CancellationToken ct)
+    /// <summary>
+    /// Carrega o bucket e a chave pela PK e assina a URL interna. Título e artista da rotação já vêm do índice; o do pedido e o da faixa repetida vêm da mídia.
+    /// <paramref name="tipos"/> restringe aos tipos que estão na rotação (a faixa repetida não passou pelo sorteio do tipo).
+    /// </summary>
+    private async Task<ProximaFaixaDto?> MontarAsync(Guid midiaId, Guid? pedidoId, string? titulo, string? artista, CancellationToken ct, TipoMidia[]? tipos = null)
     {
-        var m = await db.ArquivosMidia.AsNoTracking().Where(x => x.Id == midiaId && x.StatusSanitizacao == StatusSanitizacao.Aprovado && x.Ativo)
+        var m = await db.ArquivosMidia.AsNoTracking().Where(x => x.Id == midiaId && x.StatusSanitizacao == StatusSanitizacao.Aprovado && x.Ativo && (tipos == null || tipos.Contains(x.TipoMidia)))
             .Select(x => new { x.Bucket, x.ChaveStorage, x.Titulo, x.Artista }).FirstOrDefaultAsync(ct);
         if (m is null) return null;
         var url = await (storage ?? throw new InvalidOperationException("Storage não configurado.")).UrlGetPreAssinadaInternaAsync(m.Bucket, m.ChaveStorage, ValidadeDaUrl, ct);

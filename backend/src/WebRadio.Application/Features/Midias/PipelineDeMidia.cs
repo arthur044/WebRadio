@@ -316,11 +316,11 @@ public sealed class PipelineDeMidia(
         var duracaoMax = limite.DuracaoMaxima.TotalSeconds;
         if ((double)duracao.Value < duracaoMin || (double)duracao.Value > duracaoMax)
         {
-            await RejeitarAsync(midia, $"duração fora do limite de {duracaoMin:0}s a {duracaoMax:0}s para {midia.TipoMidia}", apagarObjeto: true, ct);
+            await RejeitarAsync(midia, MotivosRejeicao.DuracaoForaDoLimite(midia.TipoMidia, limite), apagarObjeto: true, ct);
             return;
         }
 
-        // A saída ficou na memória (≤ ~29 MB para 20 min): hash e envio saem do MESMO buffer, que é o que foi conferido.
+        // A saída ficou na memória (≤ ~45 MB para 30 min): hash e envio saem do MESMO buffer, que é o que foi conferido.
         var hash = SHA256.HashData(saida);
         if (await db.ArquivosMidia.AnyAsync(m => m.HashSHA256 == hash && m.StatusSanitizacao == StatusSanitizacao.Aprovado, ct))
         {

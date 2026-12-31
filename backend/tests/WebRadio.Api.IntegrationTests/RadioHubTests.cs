@@ -216,8 +216,8 @@ public class RadioHubTests
         var adminRestrito = cena.Conexao(Listener(), await cena.TokenDe("admin-restrito@example.com"));
         var anonimoDono = cena.Conexao(meuListener.ToString());
         var anonimoOutro = cena.Conexao(Listener());
-        var tokenLixo = cena.Conexao(Listener(), "isto.nao.e-um-jwt");
-        HubConnection[] todas = [locutor, ouvinteLogado, adminRestrito, anonimoDono, anonimoOutro, tokenLixo];
+        await Assert.ThrowsAnyAsync<Exception>(() => cena.Conexao(Listener(), "isto.nao.e-um-jwt").StartAsync()); // token inválido é recusado (P10)
+        HubConnection[] todas = [locutor, ouvinteLogado, adminRestrito, anonimoDono, anonimoOutro];
         var escutas = todas.Select(c => new Escuta(c, eventos)).ToArray();
         await cena.Iniciar(todas);
 
@@ -233,7 +233,6 @@ public class RadioHubTests
         Assert.Empty(escutas[2].Nomes());                      // Admin com troca de senha pendente: fora de `locutores`
         Assert.Equal(["PedidoModerado"], escutas[3].Nomes());  // o dono do pedido, pelo listenerId
         Assert.Empty(escutas[4].Nomes());                      // outro dispositivo anônimo
-        Assert.Empty(escutas[5].Nomes());                      // token inválido conecta como anônimo, sem grupo de locutor
     }
 
     [Fact]
@@ -402,17 +401,13 @@ public class RadioHubTests
         // O Closed do cliente volta antes de o servidor tirar a conexão da contagem: espera, senão o Iniciar contaria a que caiu.
         Assert.True(SpinWait.SpinUntil(() => cena.Servicos.GetRequiredService<ConexoesDoHub>().Prontas == 1, Prazo));
 
-        // Quem tenta voltar com o token antigo cai na checagem da `sv`: entra como anônimo, sem `admins`.
-        var volta = cena.Conexao(Listener(), tokenAlvo);
-        var escutaVolta = new Escuta(volta, SoOAlerta);
-        await cena.Iniciar(volta);
+        // Quem tenta voltar com o token antigo cai na checagem da `sv`: a conexão é recusada (P10: nem como anônimo).
+        await Assert.ThrowsAnyAsync<Exception>(() => cena.Conexao(Listener(), tokenAlvo).StartAsync());
 
         await EnviarAlertas(cena, donoId);
         await escutaAdmin.AteOFim();
-        await escutaVolta.AteOFim();
 
         Assert.Equal(["credencial", "global"], Tipos(escutaAdmin));
-        Assert.Empty(escutaVolta.Nomes());
         Assert.Equal(HubConnectionState.Disconnected, doAlvo.State);
     }
 
@@ -445,20 +440,16 @@ public class RadioHubTests
         await caiu.Task.WaitAsync(Prazo);
         Assert.True(SpinWait.SpinUntil(() => cena.Servicos.GetRequiredService<ConexoesDoHub>().Prontas == 1, Prazo));
 
-        // Quem tenta voltar com o token antigo cai na checagem da `sv`: entra como anônimo, sem o grupo `locutores`.
-        var volta = cena.Conexao(Listener(), tokenAlvo);
-        var escutaVolta = new Escuta(volta, EventosDoOutbox.PedidoCriado);
-        await cena.Iniciar(volta);
+        // Quem tenta voltar com o token antigo cai na checagem da `sv`: a conexão é recusada (P10: nem como anônimo).
+        await Assert.ThrowsAnyAsync<Exception>(() => cena.Conexao(Listener(), tokenAlvo).StartAsync());
 
         // PedidoCriado leva nome e dedicatória de ouvinte: só o locutor que continua locutor recebe.
         await cena.Enfileirar(EventosDoOutbox.PedidoCriado, new { id = Guid.NewGuid(), nomeOuvinte = "Maria", status = "Pendente" }, GruposDoHub.Locutores);
         await cena.Enfileirar("Fim", new { });
         await cena.PasseDoOutbox();
         await escutaFica.AteOFim();
-        await escutaVolta.AteOFim();
 
         Assert.Equal([EventosDoOutbox.PedidoCriado], escutaFica.Nomes());
-        Assert.Empty(escutaVolta.Nomes());
         Assert.Equal(HubConnectionState.Disconnected, doAlvo.State);
     }
 
@@ -473,20 +464,19 @@ public class RadioHubTests
             admin = await escopo.ServiceProvider.GetRequiredService<RadioDbContext>().Usuarios.AsNoTracking().SingleAsync(u => u.Id == adminId);
 
         // Tokens emitidos com o relógio atrasado: o que vence em ~3 s (conectado, o hub fecha na hora do vencimento) e o que já
-        // venceu há 2 min (além da tolerância de 30 s: a conexão entra como anônima).
+        // venceu há 2 min (a conexão é recusada).
         var chave = System.Buffers.Text.Base64Url.DecodeFromChars(ApiFactory.ChaveValida);
         string Emitir(TimeSpan faltaParaVencer) =>
             new EmissorDeTokens(chave, new RelogioFixo(DateTime.UtcNow - EmissorDeTokens.DuracaoDoAccess + faltaParaVencer)).EmitirAccessToken(admin).Token;
 
         var vencendo = cena.Conexao(Listener(), Emitir(TimeSpan.FromSeconds(3)));
-        var jaVencido = cena.Conexao(Listener(), Emitir(TimeSpan.FromMinutes(-2)));
+        await Assert.ThrowsAnyAsync<Exception>(() => cena.Conexao(Listener(), Emitir(TimeSpan.FromMinutes(-2))).StartAsync());
         var caiu = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vencendo.Closed += _ => { caiu.TrySetResult(); return Task.CompletedTask; };
         var escutaVencendo = new Escuta(vencendo, SoOAlerta);
-        var escutaVencido = new Escuta(jaVencido, SoOAlerta);
         var vivo = cena.Conexao(Listener(), await cena.TokenDe("admin@example.com"));
         var escutaVivo = new Escuta(vivo, SoOAlerta);
-        await cena.Iniciar(vencendo, jaVencido, vivo);
+        await cena.Iniciar(vencendo, vivo);
 
         await caiu.Task.WaitAsync(Prazo); // o token venceu: o hub encerrou a conexão
         await EnviarAlertas(cena, donoId);
@@ -494,7 +484,42 @@ public class RadioHubTests
 
         Assert.Equal(["credencial", "global"], Tipos(escutaVivo)); // controle: o Admin com token válido recebe
         Assert.Empty(escutaVencendo.Nomes());
-        Assert.Empty(escutaVencido.Nomes());
+    }
+
+    /// <summary>
+    /// P10: o hub fecha a conexão no <c>exp</c> do token. Se a validação aceitasse o token vencido (folga de relógio), o cliente reconectaria e cairia de novo a cada
+    /// ~1 s; se o recusasse mas deixasse entrar como anônimo, o locutor perderia o grupo <c>locutores</c> sem saber. Vale na negociação (Bearer e query) e na REST.
+    /// </summary>
+    [Fact]
+    public async Task Token_vencido_ha_segundos_nao_autentica_nem_vira_conexao_anonima()
+    {
+        await using var cena = Cena.Nova();
+        var id = cena.F.CriarUsuario("locutor@example.com", Role.Locutor);
+        Usuario usuario;
+        await using (var escopo = cena.Servicos.CreateAsyncScope())
+            usuario = await escopo.ServiceProvider.GetRequiredService<RadioDbContext>().Usuarios.AsNoTracking().SingleAsync(u => u.Id == id);
+        var chave = System.Buffers.Text.Base64Url.DecodeFromChars(ApiFactory.ChaveValida);
+        // Vencido há 5 s: dentro da antiga tolerância de 30 s.
+        var vencido = new EmissorDeTokens(chave, new RelogioFixo(DateTime.UtcNow - EmissorDeTokens.DuracaoDoAccess - TimeSpan.FromSeconds(5))).EmitirAccessToken(usuario).Token;
+
+        await Assert.ThrowsAnyAsync<Exception>(() => cena.Conexao(Listener(), vencido).StartAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, await Negociar(cena, bearer: vencido));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Negociar(cena, naQuery: vencido));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Negociar(cena, bearer: "nao-e-um-jwt"));
+        var rest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/auth/me") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", vencido) } };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await cena.Http.SendAsync(rest)).StatusCode);
+
+        // Controles: sem token o ouvinte segue entrando, e o token válido também.
+        Assert.Equal(HttpStatusCode.OK, await Negociar(cena));
+        Assert.Equal(HttpStatusCode.OK, await Negociar(cena, bearer: await cena.TokenDe("locutor@example.com")));
+    }
+
+    private static async Task<HttpStatusCode> Negociar(Cena cena, string? bearer = null, string? naQuery = null)
+    {
+        var url = RadioHub.Rota + "/negotiate?negotiateVersion=1&listenerId=" + Listener() + (naQuery is null ? "" : "&access_token=" + Uri.EscapeDataString(naQuery));
+        var pedido = new HttpRequestMessage(HttpMethod.Post, url);
+        if (bearer is not null) pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        return (await cena.Http.SendAsync(pedido)).StatusCode;
     }
 
     private sealed class RelogioFixo(DateTime agora) : IClock

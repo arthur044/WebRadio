@@ -6,6 +6,9 @@ import App from './App'
 import { useAuthStore } from './shared/api/authStore'
 import type { Role } from './shared/api/types'
 
+// O primeiro render a frio da App inteira já passou dos 5 s padrão com a máquina carregada.
+vi.setConfig({ testTimeout: 20_000 })
+
 function renderApp(rota = '/') {
   const queryClient = new QueryClient()
   return render(

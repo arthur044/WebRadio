@@ -34,6 +34,13 @@ services:
     environment:
       ICECAST_HOSTNAME: "${PUBLIC_HOST:-localhost}"
 
+  # Tons de teste como rotação local, para o stream ter som sem biblioteca (08 E4-D16: nunca em produção).
+  liquidsoap:
+    environment:
+      ROTACAO_LOCAL: "1"
+    volumes:
+      - ./infra/liquidsoap/playlist-teste:/musica-teste:ro
+
   sqlserver:
     environment:
       MSSQL_PID: Developer

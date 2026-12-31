@@ -143,7 +143,7 @@ Limites por tipo (configuráveis em `Midia:Limites`):
 |---|---|---|
 | Vinheta | 10 MB | 1 s – 60 s |
 | Comercial | 20 MB | 5 s – 120 s |
-| Musica | 250 MB | 30 s – 20 min |
+| Musica | 250 MB | 30 s – 30 min (v1.9 do `08`; duração por tipo de conteúdo longo, como podcast, fica para depois) |
 
 Máquina de estados:
 ```

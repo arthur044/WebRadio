@@ -10,6 +10,8 @@ import { useGradeDaSemana } from '../grade/useGradeDaSemana'
 import { useSemanaSelecionada } from '../grade/useSemanaSelecionada'
 import { ProgramaForm } from './ProgramaForm'
 import { useLocutores } from './useLocutores'
+import { useProximosProgramas } from './useProximosProgramas'
+import { useStatusDoPrograma } from './useStatusDoPrograma'
 
 type Modo = { tipo: 'fechado' } | { tipo: 'novo' } | { tipo: 'editar'; id: string }
 
@@ -48,6 +50,8 @@ export function AdminGradePage() {
     refetchOnReconnect: false,
     retry: false,
   })
+
+  const proximos = useProximosProgramas(modo.tipo === 'novo')
 
   const cancelar = useMutation({
     mutationFn: (id: string) =>
@@ -95,9 +99,14 @@ export function AdminGradePage() {
     }
   }
 
+  const statusAgora = useStatusDoPrograma(idEmEdicao)
   const programaLido = detalhe.data?.data ?? null
-  // Entre o PUT que deu 412 e a releitura, o programa pode ter deixado de ser Agendado.
-  const editavel = programaLido !== null && programaLido.status === 'Agendado'
+  // Só Agendado é editável (01 §2.3). O status muda com o formulário aberto (Worker, outro Admin), e entre o PUT que
+  // deu 412 e a releitura o programa também pode ter deixado de ser Agendado.
+  const statusQueImpede = [statusAgora.data, programaLido?.status].find(
+    (status) => status !== undefined && status !== 'Agendado',
+  )
+  const editavel = programaLido !== null && statusQueImpede === undefined
 
   return (
     <section>
@@ -127,9 +136,10 @@ export function AdminGradePage() {
           {descreverErro(detalhe.error).mensagem}
         </p>
       )}
-      {modo.tipo === 'editar' && detalhe.isSuccess && !editavel && (
+      {modo.tipo === 'editar' && detalhe.isSuccess && statusQueImpede !== undefined && (
         <p role="alert" className="text-on-air mt-3 text-sm">
-          Este programa não está mais agendado e não pode ser editado.
+          Este programa não está mais agendado (agora: {ROTULO_STATUS[statusQueImpede]}) e não pode
+          ser editado. O que não foi salvo foi descartado.
         </p>
       )}
 
@@ -139,6 +149,8 @@ export function AdminGradePage() {
           programa={null}
           etag={null}
           locutores={locutores.data ?? []}
+          // Sem a grade (erro), a sugestão sai de agora; a API ainda recusa o conflito.
+          proximos={proximos.data ?? (proximos.isError ? [] : undefined)}
           avisoInicial={null}
           onSalvo={aoSalvar}
           onDescartar={() => abrir({ tipo: 'fechado' })}

@@ -130,6 +130,18 @@ function preencher(rotulo: RegExp | string, valor: string) {
   fireEvent.change(screen.getByLabelText(rotulo), { target: { value: valor } })
 }
 
+/** `aaaa-mm-ddThh:mm` -> as duas caixas em pt-BR do campo. */
+function preencherDataHora(nome: string, valor: string) {
+  const [chave, hora] = valor.split('T')
+  preencher(`${nome}: data`, chave.split('-').reverse().join('/'))
+  preencher(`${nome}: hora`, hora)
+}
+
+function esperarDataHora(form: HTMLElement, nome: string, data: string, hora: string) {
+  expect(within(form).getByLabelText(`${nome}: data`)).toHaveValue(data)
+  expect(within(form).getByLabelText(`${nome}: hora`)).toHaveValue(hora)
+}
+
 async function abrirNovoPrograma(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: 'Novo programa' }))
   const form = await screen.findByRole('form', { name: 'Novo programa' })
@@ -224,8 +236,8 @@ describe('AdminGradePage', () => {
       preencher('Título', '  Jornal da Noite  ')
       preencher('Descrição', 'Notícias')
       await user.selectOptions(within(form).getByLabelText('Locutor'), 'l2')
-      preencher(/^Início/, '2026-01-16T20:00')
-      preencher(/^Fim/, '2026-01-16T21:30')
+      preencherDataHora('Início', '2026-01-16T20:00')
+      preencherDataHora('Fim', '2026-01-16T21:30')
       const listagensAntes = chamadas.filter((c) => c.caminho.startsWith('/programas?')).length
       await user.click(within(form).getByRole('button', { name: 'Criar programa' }))
 
@@ -246,15 +258,16 @@ describe('AdminGradePage', () => {
       )
     })
 
-    it('sugere a próxima hora cheia de Brasília e oferece só locutores e admins ativos', async () => {
+    it('sugere o primeiro horário livre da grade e oferece só locutores e admins ativos', async () => {
       montarApi()
       const user = userEvent.setup()
       renderAdmin()
 
       const form = await abrirNovoPrograma(user)
 
-      expect(within(form).getByLabelText(/^Início/)).toHaveValue('2026-01-14T12:00')
-      expect(within(form).getByLabelText(/^Fim/)).toHaveValue('2026-01-14T13:00')
+      // O programa das 09:00 acaba agora (11:00) e o seguinte só começa às 15:00.
+      await waitFor(() => esperarDataHora(form, 'Início', '14/01/2026', '11:00'))
+      esperarDataHora(form, 'Fim', '14/01/2026', '12:00')
       const opcoes = within(form)
         .getAllByRole('option')
         .map((o) => o.textContent)
@@ -271,8 +284,8 @@ describe('AdminGradePage', () => {
       const form = await abrirNovoPrograma(user)
       preencher('Título', 'X')
       await user.selectOptions(within(form).getByLabelText('Locutor'), 'l1')
-      preencher(/^Início/, '2026-01-16T20:00')
-      preencher(/^Fim/, '2026-01-16T19:00')
+      preencherDataHora('Início', '2026-01-16T20:00')
+      preencherDataHora('Fim', '2026-01-16T19:00')
       await user.click(within(form).getByRole('button', { name: 'Criar programa' }))
 
       expect(
@@ -292,8 +305,8 @@ describe('AdminGradePage', () => {
       const form = await abrirNovoPrograma(user)
       preencher('Título', 'X')
       await user.selectOptions(within(form).getByLabelText('Locutor'), 'l1')
-      preencher(/^Início/, inicio)
-      preencher(/^Fim/, fim)
+      preencherDataHora('Início', inicio)
+      preencherDataHora('Fim', fim)
       await user.click(within(form).getByRole('button', { name: 'Criar programa' }))
 
       expect(await within(form).findByText(/entre 5 minutos e 12 horas/i)).toBeInTheDocument()
@@ -326,8 +339,8 @@ describe('AdminGradePage', () => {
       const form = await abrirNovoPrograma(user)
       preencher('Título', 'Novo')
       await user.selectOptions(within(form).getByLabelText('Locutor'), 'l1')
-      preencher(/^Início/, '2026-01-14T15:00')
-      preencher(/^Fim/, '2026-01-14T16:00')
+      preencherDataHora('Início', '2026-01-14T15:00')
+      preencherDataHora('Fim', '2026-01-14T16:00')
       await user.click(within(form).getByRole('button', { name: 'Criar programa' }))
 
       const alerta = await within(form).findByRole('alert')
@@ -354,8 +367,8 @@ describe('AdminGradePage', () => {
       const form = await abrirNovoPrograma(user)
       preencher('Título', 'Novo')
       await user.selectOptions(within(form).getByLabelText('Locutor'), 'l1')
-      preencher(/^Início/, '2026-01-14T15:00')
-      preencher(/^Fim/, '2026-01-14T16:00')
+      preencherDataHora('Início', '2026-01-14T15:00')
+      preencherDataHora('Fim', '2026-01-14T16:00')
       await user.click(within(form).getByRole('button', { name: 'Criar programa' }))
 
       expect(await within(form).findByRole('alert')).toHaveTextContent(/já está ocupado/i)
@@ -377,11 +390,11 @@ describe('AdminGradePage', () => {
       const form = await abrirNovoPrograma(user)
       preencher('Título', 'Novo')
       await user.selectOptions(within(form).getByLabelText('Locutor'), 'l1')
-      preencher(/^Início/, '2026-01-14T09:00')
-      preencher(/^Fim/, '2026-01-14T10:00')
+      preencherDataHora('Início', '2026-01-14T09:00')
+      preencherDataHora('Fim', '2026-01-14T10:00')
       await user.click(within(form).getByRole('button', { name: 'Criar programa' }))
 
-      const campo = within(form).getByLabelText(/^Início/)
+      const campo = within(form).getByLabelText('Início: data')
       await waitFor(() =>
         expect(campo).toHaveAccessibleDescription(
           'O início não pode estar mais de 1 minuto no passado.',
@@ -414,8 +427,8 @@ describe('AdminGradePage', () => {
       await within(form).findByRole('option', { name: 'Beto' })
 
       expect(within(form).getByLabelText('Título')).toHaveValue('Café da Manhã')
-      expect(within(form).getByLabelText(/^Início/)).toHaveValue('2026-01-14T09:00')
-      expect(within(form).getByLabelText(/^Fim/)).toHaveValue('2026-01-14T11:00')
+      esperarDataHora(form, 'Início', '14/01/2026', '09:00')
+      esperarDataHora(form, 'Fim', '14/01/2026', '11:00')
 
       preencher('Título', 'Café Reforçado')
       await user.click(within(form).getByRole('button', { name: 'Salvar alterações' }))

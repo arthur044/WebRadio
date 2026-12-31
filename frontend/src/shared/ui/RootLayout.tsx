@@ -4,7 +4,7 @@ import { PlayerBar } from '../../features/player/PlayerBar'
 import { RequireSenhaAtualizada } from '../../features/auth/RequireSenhaAtualizada'
 import { useSessionRestore } from '../../features/auth/useSessionRestore'
 import { useAuthStore } from '../api/authStore'
-import { apiFetch } from '../api/httpClient'
+import { encerrarSessao } from '../api/httpClient'
 import { useRealtimeHub } from '../api/realtimeHub'
 
 const navItems = [
@@ -31,10 +31,8 @@ function AuthNavItem() {
 
   async function sair() {
     try {
-      // /auth/logout está no SEM_RETRY central do httpClient (Guardian N2).
-      await apiFetch<void>('/auth/logout', { method: 'POST' })
+      await encerrarSessao()
     } finally {
-      useAuthStore.getState().clearSession()
       navigate('/', { replace: true })
     }
   }

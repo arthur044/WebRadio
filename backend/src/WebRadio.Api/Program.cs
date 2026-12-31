@@ -153,7 +153,9 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             ValidateIssuerSigningKey = true,
             RequireExpirationTime = true,
             RequireSignedTokens = true,
-            ClockSkew = TimeSpan.FromSeconds(30),
+            // P10: sem folga. Quem emite e quem valida são o mesmo processo (um relógio só), e o hub fecha a conexão no `exp` puro (CloseOnAuthenticationExpiration):
+            // com 30 s de tolerância o token vencido ainda reconectava e a conexão nascia vencida, num laço de ~1 conexão por segundo até a tolerância acabar.
+            ClockSkew = TimeSpan.Zero,
             RoleClaimType = "role",
             NameClaimType = "name",
             IssuerSigningKeys = ChavesDeValidacao(jwt.Value).ToList(),
@@ -246,6 +248,7 @@ app.UseMarcaDoEndpointDeLogin(); // #9: marca o login para o AUTH_401_TAXA (o ex
 app.UseListenerInternoGuard();
 app.UseRateLimiter();
 app.UseAuthentication();
+app.UseTokenInvalidoNoHubRecusado();
 app.UseTrocaDeSenhaObrigatoria();
 app.UseAuthorization();
 

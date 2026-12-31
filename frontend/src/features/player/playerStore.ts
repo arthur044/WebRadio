@@ -45,6 +45,25 @@ function clearReconnectTimer() {
   }
 }
 
+/**
+ * Stream ao vivo: o `<audio>` guarda o que já baixou e `play()` continuaria dali, minutos atrás (P17). Pede a fonte
+ * de novo, com um parâmetro que impede o navegador de reaproveitar o buffer.
+ */
+function recarregarAoVivo(el: HTMLAudioElement) {
+  el.src = `${STREAM_URL}?t=${Date.now()}`
+  el.load()
+}
+
+/**
+ * Sem estes handlers, o play do teclado de mídia, do fone ou da tela bloqueada chama o `<audio>` direto, que
+ * retomaria o buffer velho. `null` desliga.
+ */
+function ligarControlesDoSistema(acoes: { play: () => void; pause: () => void } | null) {
+  if (!('mediaSession' in navigator)) return
+  navigator.mediaSession.setActionHandler('play', acoes && acoes.play)
+  navigator.mediaSession.setActionHandler('pause', acoes && acoes.pause)
+}
+
 function updateMediaSession(title: string | null, status: PlayerStatus) {
   if (!('mediaSession' in navigator)) return
   navigator.mediaSession.metadata = new MediaMetadata({
@@ -106,7 +125,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>((set, get) => 
         set({ reconnectAttempt: attempt + 1 })
         const current = audioEl
         if (!current) return
-        current.load()
+        recarregarAoVivo(current)
         current.play().catch(() => {
           /* a próxima tentativa de reconexão cobre a falha */
         })
@@ -119,8 +138,10 @@ export const usePlayerStore = create<PlayerState & PlayerActions>((set, get) => 
     el.addEventListener('error', scheduleReconnect)
     el.addEventListener('stalled', scheduleReconnect)
     el.addEventListener('ended', scheduleReconnect)
+    ligarControlesDoSistema({ play: () => get().play(), pause: () => get().pause() })
 
     detachListeners = () => {
+      ligarControlesDoSistema(null)
       el.removeEventListener('playing', onPlaying)
       el.removeEventListener('pause', onPause)
       el.removeEventListener('waiting', onWaiting)
@@ -133,6 +154,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>((set, get) => 
   play: () => {
     if (!audioEl) return
     set({ userPaused: false, status: 'connecting' })
+    recarregarAoVivo(audioEl)
     audioEl.play().catch(() => set({ status: 'error' }))
   },
 
@@ -154,7 +176,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>((set, get) => 
     if (!audioEl || userPaused || status !== 'error') return
     clearReconnectTimer()
     set({ status: 'connecting' })
-    audioEl.load()
+    recarregarAoVivo(audioEl)
     audioEl.play().catch(() => set({ status: 'error' }))
   },
 

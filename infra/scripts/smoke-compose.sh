@@ -248,6 +248,10 @@ confere("dev: web volta a publicar a 8080, a usar $$scheme e a não confiar em n
         and dev["services"]["web"]["environment"].get("PROTO_PUBLICO") == "$$scheme" and dev["services"]["edge"].get("profiles") == ["edge"]
         and dev["services"]["web"]["environment"].get("EDGE_SUBNET") == "127.0.0.1/32")
 confere("liquidsoap só na playout", redes("liquidsoap") == {"playout"}, str(sorted(redes("liquidsoap"))))
+# E4-D16: tom de teste nunca em produção. A rotação local são DUAS coisas (a variável e o volume), e as duas só existem no dev (e no override do CI).
+def rotacao_local(s): return (s.get("environment", {}).get("ROTACAO_LOCAL"), any(v.get("target") == "/musica-teste" for v in s.get("volumes", [])))
+confere("base: liquidsoap sem rotação local (nem ROTACAO_LOCAL nem /musica-teste)", rotacao_local(servicos["liquidsoap"]) == (None, False), str(rotacao_local(servicos["liquidsoap"])))
+confere("dev: liquidsoap com ROTACAO_LOCAL=1 e os tons em /musica-teste", rotacao_local(dev["services"]["liquidsoap"]) == ("1", True), str(rotacao_local(dev["services"]["liquidsoap"])))
 confere("harbor-borda nas redes borda e playout", redes("harbor-borda") == {"borda", "playout"}, str(sorted(redes("harbor-borda"))))
 # --- E2-F11: a porta do ao vivo só existe com o live.yml, só ela a mais e só no IP configurado; a API passa a "atrás do proxy"
 publicadas_live = {n: [(p.get("published"), p.get("target"), p.get("host_ip")) for p in s.get("ports", [])]

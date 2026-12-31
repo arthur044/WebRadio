@@ -54,7 +54,7 @@ test('o Admin vê as mais tocadas dos últimos 30 dias e o período acima de 366
     86_400_000
   expect(dias).toBe(30)
 
-  await page.getByLabel('De').fill('2020-01-01')
+  await page.getByLabel('De').fill('01/01/2020')
   await expect(page.getByRole('alert')).toContainText('até 366 dias')
   expect(consultas).toHaveLength(1)
 })

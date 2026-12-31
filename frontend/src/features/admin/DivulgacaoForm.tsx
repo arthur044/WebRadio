@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } 
 import { ApiError } from '../../shared/api/httpClient'
 import { descreverErro, semVersao, type ErroDescrito } from '../../shared/api/descreverErro'
 import type { DivulgacaoDto, DivulgacaoRequest } from '../../shared/api/types'
-import { campoLocalBrasiliaParaUtc, utcParaCampoLocalBrasilia } from '../../shared/lib/timezone'
+import { DATA_HORA_VAZIA, dataHoraDeUtc, estaVazia, utcDeDataHora } from '../../shared/lib/dataHora'
 import { imagemSegura, previaLocalSegura } from '../../shared/lib/urlSegura'
+import { CampoDataHora } from '../../shared/ui/CampoDataHora'
 import { tamanhoDoTexto } from '../pedidos/limites'
 import { enviarImagem, salvarDivulgacao } from './useDivulgacoes'
 
@@ -77,11 +78,15 @@ export function DivulgacaoForm({
   const [mensagem, setMensagem] = useState(divulgacao?.mensagem ?? '')
   const [link, setLink] = useState(divulgacao?.linkDestino ?? '')
   const [prioridade, setPrioridade] = useState(String(divulgacao?.prioridade ?? 0))
-  const [inicio, setInicio] = useState(
-    divulgacao?.inicioExibicaoUtc ? utcParaCampoLocalBrasilia(divulgacao.inicioExibicaoUtc) : '',
-  )
-  const [fim, setFim] = useState(
-    divulgacao?.fimExibicaoUtc ? utcParaCampoLocalBrasilia(divulgacao.fimExibicaoUtc) : '',
+  // Divulgação nova começa agora (P20); sem fim, aparece até ser desativada.
+  const [inicio, setInicio] = useState(() => {
+    if (!divulgacao) return dataHoraDeUtc(new Date().toISOString())
+    return divulgacao.inicioExibicaoUtc
+      ? dataHoraDeUtc(divulgacao.inicioExibicaoUtc)
+      : DATA_HORA_VAZIA
+  })
+  const [fim, setFim] = useState(() =>
+    divulgacao?.fimExibicaoUtc ? dataHoraDeUtc(divulgacao.fimExibicaoUtc) : DATA_HORA_VAZIA,
   )
   const [ativo, setAtivo] = useState(divulgacao?.ativo ?? true)
   const [imagem, setImagem] = useState<Imagem>(
@@ -159,8 +164,12 @@ export function DivulgacaoForm({
     if (link.trim() !== '' && linkInvalido(link.trim())) {
       e.linkDestino = 'O link precisa começar com https:// e não pode ter espaços.'
     }
-    if (inicio !== '' && inicioUtc === null) e.inicio = 'Data de início inválida.'
-    if (fim !== '' && fimUtc === null) e.fim = 'Data de fim inválida.'
+    if (!estaVazia(inicio) && inicioUtc === null) {
+      e.inicio = 'Início inválido. Use dd/mm/aaaa e hh:mm, ou deixe os dois em branco.'
+    }
+    if (!estaVazia(fim) && fimUtc === null) {
+      e.fim = 'Fim inválido. Use dd/mm/aaaa e hh:mm, ou deixe os dois em branco.'
+    }
     if (inicioUtc !== null && fimUtc !== null && new Date(fimUtc) <= new Date(inicioUtc)) {
       e.fim = 'O fim precisa ser depois do início.'
     }
@@ -180,8 +189,8 @@ export function DivulgacaoForm({
     e.preventDefault()
     setErro(null)
 
-    const inicioUtc = inicio === '' ? null : campoLocalBrasiliaParaUtc(inicio)
-    const fimUtc = fim === '' ? null : campoLocalBrasiliaParaUtc(fim)
+    const inicioUtc = utcDeDataHora(inicio)
+    const fimUtc = utcDeDataHora(fim)
     const locais = validar(inicioUtc, fimUtc)
     setErros(locais)
     if (Object.keys(locais).length > 0) return
@@ -351,28 +360,22 @@ export function DivulgacaoForm({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor={`${idBase}-inicio`}>Início da exibição (horário de Brasília)</label>
-          <input
-            type="datetime-local"
-            value={inicio}
-            onChange={(e) => setInicio(e.target.value)}
-            className={entrada}
-            {...campo('inicio')}
-          />
-          {mensagemDoCampo('inicio')}
-        </div>
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor={`${idBase}-fim`}>Fim da exibição (horário de Brasília)</label>
-          <input
-            type="datetime-local"
-            value={fim}
-            onChange={(e) => setFim(e.target.value)}
-            className={entrada}
-            {...campo('fim')}
-          />
-          {mensagemDoCampo('fim')}
-        </div>
+        <CampoDataHora
+          nome="Início da exibição"
+          valor={inicio}
+          aoMudar={setInicio}
+          erro={erros.inicio}
+          idErro={`${idBase}-inicio-erro`}
+          className={entrada}
+        />
+        <CampoDataHora
+          nome="Fim da exibição"
+          valor={fim}
+          aoMudar={setFim}
+          erro={erros.fim}
+          idErro={`${idBase}-fim-erro`}
+          className={entrada}
+        />
       </div>
 
       <label className="flex items-center gap-2 text-sm">

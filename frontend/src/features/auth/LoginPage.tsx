@@ -4,12 +4,24 @@ import { useAuthStore } from '../../shared/api/authStore'
 import { apiFetch, ApiError } from '../../shared/api/httpClient'
 import type { LoginResponse } from '../../shared/api/types'
 
+type ErrosDeCampo = { email?: string; senha?: string }
+
+/** Validação própria, com `noValidate` no form: o balão do navegador sai no idioma dele (P15). */
+function validar(email: string, senha: string): ErrosDeCampo {
+  const erros: ErrosDeCampo = {}
+  if (email.trim() === '') erros.email = 'Informe o e-mail.'
+  else if (!/^[^\s@]+@[^\s@]+$/.test(email.trim())) erros.email = 'Informe um e-mail válido.'
+  if (senha === '') erros.senha = 'Informe a senha.'
+  return erros
+}
+
 export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [email, setEmail] = useState('')
   const [senha, setSenha] = useState('')
   const [erro, setErro] = useState<string | null>(null)
+  const [errosDeCampo, setErrosDeCampo] = useState<ErrosDeCampo>({})
   const [enviando, setEnviando] = useState(false)
   // Guardian N1: aviso vindo de outra página (ex.: TrocarSenhaPage depois do 204,
   // se o refresh que troca o token falhar) — não é erro, é informativo.
@@ -18,6 +30,9 @@ export function LoginPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     setErro(null)
+    const locais = validar(email, senha)
+    setErrosDeCampo(locais)
+    if (Object.keys(locais).length > 0) return
     setEnviando(true)
     try {
       const data = await apiFetch<LoginResponse>('/auth/login', {
@@ -53,29 +68,45 @@ export function LoginPage() {
           {mensagem}
         </p>
       )}
-      <form onSubmit={onSubmit} className="mt-4 flex flex-col gap-3">
-        <label className="flex flex-col gap-1 text-sm">
-          E-mail
+      <form onSubmit={onSubmit} noValidate className="mt-4 flex flex-col gap-3">
+        <div className="flex flex-col gap-1 text-sm">
+          <label htmlFor="login-email">E-mail</label>
           <input
+            id="login-email"
             type="email"
-            required
+            aria-required="true"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            aria-invalid={errosDeCampo.email ? true : undefined}
+            aria-describedby={errosDeCampo.email ? 'erro-login-email' : undefined}
             className="border-border rounded-md border px-3 py-2"
             autoComplete="username"
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Senha
+          {errosDeCampo.email && (
+            <span id="erro-login-email" role="alert" className="text-on-air text-xs">
+              {errosDeCampo.email}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-col gap-1 text-sm">
+          <label htmlFor="login-senha">Senha</label>
           <input
+            id="login-senha"
             type="password"
-            required
+            aria-required="true"
             value={senha}
             onChange={(e) => setSenha(e.target.value)}
+            aria-invalid={errosDeCampo.senha ? true : undefined}
+            aria-describedby={errosDeCampo.senha ? 'erro-login-senha' : undefined}
             className="border-border rounded-md border px-3 py-2"
             autoComplete="current-password"
           />
-        </label>
+          {errosDeCampo.senha && (
+            <span id="erro-login-senha" role="alert" className="text-on-air text-xs">
+              {errosDeCampo.senha}
+            </span>
+          )}
+        </div>
         {erro && (
           <p role="alert" className="text-on-air text-sm">
             {erro}

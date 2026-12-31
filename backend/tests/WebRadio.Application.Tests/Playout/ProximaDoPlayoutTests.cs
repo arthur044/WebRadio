@@ -191,6 +191,47 @@ public sealed class ProximaDoPlayoutTests
     }
 
     [Fact]
+    public async Task Com_uma_faixa_so_a_faixa_em_voo_volta_em_vez_de_204()
+    {
+        var c = new Cena();
+        var unica = c.Aprovada(TipoMidia.Musica, "Única");
+        c.EmVoo.Atual = unica.Id; // as três buscas a excluem: a fila não devolve nada
+
+        var r = await c.Handler(0, 0, 0).Handle(new ProximaDoPlayoutQuery(Instancia), default);
+
+        Assert.Equal((unica.Id, (Guid?)null, "Única", "Banda"), (r!.MidiaId, r.PedidoId, r.Titulo, r.Artista));
+        Assert.Equal(unica.Id, c.EmVoo.Atual);
+    }
+
+    [Fact]
+    public async Task A_faixa_em_voo_so_volta_depois_de_nenhum_tipo_ter_outra_candidata()
+    {
+        var c = new Cena();
+        var voo = c.Aprovada(TipoMidia.Musica, "Em voo");
+        var vinheta = c.Aprovada(TipoMidia.Vinheta, "Vinheta");
+        c.EmVoo.Atual = voo.Id;
+        c.Fila.Antigas[TipoMidia.Vinheta] = new CandidataDaRotacao(vinheta.Id, "Vinheta", null);
+
+        var r = await c.Handler(0, 0).Handle(new ProximaDoPlayoutQuery(Instancia), default);
+
+        Assert.Equal(vinheta.Id, r!.MidiaId);
+    }
+
+    [Theory]
+    [InlineData(false, 1)] // desativada
+    [InlineData(true, 0)] // o tipo saiu da rotação (peso zero)
+    public async Task A_faixa_em_voo_que_nao_pode_mais_tocar_nao_volta_e_e_204(bool ativa, int pesoDaMusica)
+    {
+        var c = new Cena();
+        var voo = c.Aprovada(TipoMidia.Musica, "Em voo", ativa);
+        c.EmVoo.Atual = voo.Id;
+        c.Rotacao.Pesos.Musica = pesoDaMusica;
+
+        Assert.Null(await c.Handler(0, 0, 0).Handle(new ProximaDoPlayoutQuery(Instancia), default));
+        Assert.Empty(c.F.Storage.Internas);
+    }
+
+    [Fact]
     public async Task A_busca_3_so_roda_quando_as_buscas_1_e_2_nao_acham_e_a_faixa_em_voo_e_excluida_em_todas()
     {
         var c = new Cena();

@@ -2,6 +2,7 @@ import { HubConnectionState } from '@microsoft/signalr'
 import { describe, expect, it, vi } from 'vitest'
 import {
   atrasoDeRetry,
+  criarControleDeQuedas,
   criarDedupe,
   iniciarComRetry,
   invalidarEstadoDaRadio,
@@ -32,6 +33,22 @@ describe('iniciarComRetry', () => {
     expect(esperar).toHaveBeenNthCalledWith(2, 4000)
   })
 
+  it('entrega cada falha a quem precisa dela (o 401 da negociação pede token novo)', async () => {
+    const falha = new Error("Status code '401'")
+    const start = vi.fn().mockRejectedValueOnce(falha).mockResolvedValue(undefined)
+    const aoFalhar = vi.fn()
+
+    await iniciarComRetry(
+      { start, state: HubConnectionState.Disconnected },
+      () => false,
+      vi.fn().mockResolvedValue(undefined),
+      undefined,
+      aoFalhar,
+    )
+
+    expect(aoFalhar).toHaveBeenCalledExactlyOnceWith(falha)
+  })
+
   it('para quando cancelado (unmount)', async () => {
     const start = vi.fn().mockRejectedValue(new Error('x'))
     let cancelado = false
@@ -52,6 +69,23 @@ describe('iniciarComRetry', () => {
     const start = vi.fn()
     await iniciarComRetry({ start, state: HubConnectionState.Connected }, () => false)
     expect(start).not.toHaveBeenCalled()
+  })
+})
+
+describe('criarControleDeQuedas', () => {
+  it('queda logo após conectar cresce o backoff; conexão que durou zera', () => {
+    let agora = 0
+    const quedas = criarControleDeQuedas(() => agora)
+    const caiuDepoisDe = (ms: number) => {
+      quedas.conectou()
+      agora += ms
+      return quedas.caiu()
+    }
+
+    // Vencimento normal do token: reconecta na hora.
+    expect(caiuDepoisDe(900_000)).toBe(0)
+    expect([1000, 1000, 1000].map(caiuDepoisDe)).toEqual([1, 2, 3])
+    expect(caiuDepoisDe(10_000)).toBe(0)
   })
 })
 

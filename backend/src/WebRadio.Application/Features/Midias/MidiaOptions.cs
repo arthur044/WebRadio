@@ -6,7 +6,7 @@ namespace WebRadio.Application.Features.Midias;
 
 /// <summary>
 /// Seção <c>Midia</c> (01 §2.5, 02 §6, 08 E4-F02). Os limites por tipo vêm do 01: Vinheta 10 MiB e 1 a 60 s, Comercial 20 MiB e 5 a 120 s, Música 250 MiB
-/// e 30 s a 20 min. <c>UploadsPorHora</c> e <c>MaximoAbertos</c> são os limites do S-M06 (por usuário).
+/// e 30 s a 30 min. <c>UploadsPorHora</c> e <c>MaximoAbertos</c> são os limites do S-M06 (por usuário).
 /// </summary>
 public sealed class MidiaOptions
 {
@@ -37,12 +37,12 @@ public sealed class MidiaOptions
 
     public LimiteDoTipo Comercial { get; set; } = new() { TamanhoMaximoBytes = 20 * MiB, DuracaoMinimaSegundos = 5, DuracaoMaximaSegundos = 120 };
 
-    public LimiteDoTipo Musica { get; set; } = new() { TamanhoMaximoBytes = 250 * MiB, DuracaoMinimaSegundos = 30, DuracaoMaximaSegundos = 20 * 60 };
+    public LimiteDoTipo Musica { get; set; } = new() { TamanhoMaximoBytes = 250 * MiB, DuracaoMinimaSegundos = 30, DuracaoMaximaSegundos = 30 * 60 };
 
     /// <summary><c>Midia:Sanitizacao:TimeoutSegundos</c>: troca o timeout do sanitizer por tipo (E4-D15). Nulo = <c>max(60 s, ¼ da duração máxima do tipo)</c>.</summary>
     public SanitizacaoOptions Sanitizacao { get; set; } = new();
 
-    /// <summary>E4-D15: o decode roda dezenas de vezes mais rápido que o tempo real, então o orçamento é ¼ da duração máxima (Vinheta e Comercial 60 s, Música 300 s).</summary>
+    /// <summary>E4-D15: o decode roda dezenas de vezes mais rápido que o tempo real, então o orçamento é ¼ da duração máxima (Vinheta e Comercial 60 s, Música 450 s).</summary>
     public TimeSpan TimeoutDoSanitizer(TipoMidia tipo) =>
         Sanitizacao.TimeoutSegundos is { } t ? TimeSpan.FromSeconds(t) : TimeSpan.FromSeconds(Math.Max(60, Limite(tipo).DuracaoMaxima.TotalSeconds / 4));
 

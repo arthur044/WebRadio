@@ -4,6 +4,19 @@ import { useAuthStore } from '../../shared/api/authStore'
 import { descreverErro, type ErroDescrito } from '../../shared/api/descreverErro'
 import { apiFetch, refreshSession } from '../../shared/api/httpClient'
 
+const SENHA_MINIMA = 12
+
+/** Validação própria, com `noValidate` no form: o balão do navegador sai no idioma dele (P15). */
+function validar(senhaAtual: string, novaSenha: string): Record<string, string> {
+  const erros: Record<string, string> = {}
+  if (senhaAtual === '') erros.senhaAtual = 'Informe a senha atual.'
+  if (novaSenha === '') erros.novaSenha = 'Informe a nova senha.'
+  else if (novaSenha.length < SENHA_MINIMA) {
+    erros.novaSenha = `A nova senha precisa ter pelo menos ${SENHA_MINIMA} caracteres.`
+  }
+  return erros
+}
+
 /**
  * Tela obrigatória quando deveTrocarSenha=true (Admin semeado, S-B07). É a única
  * rota liberada nesse estado além de /auth/me — o RequireSenhaAtualizada garante
@@ -37,6 +50,17 @@ export function TrocarSenhaPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     setErro(null)
+    const locais = validar(senhaAtual, novaSenha)
+    if (Object.keys(locais).length > 0) {
+      setErro({
+        mensagem: '',
+        campos: locais,
+        conflitoComId: null,
+        recarregar: false,
+        esperarSegundos: null,
+      })
+      return
+    }
     setEnviando(true)
     try {
       await apiFetch<void>('/auth/trocar-senha', {
@@ -76,14 +100,14 @@ export function TrocarSenhaPage() {
       <p className="text-text-muted mt-2 text-sm">
         Por segurança, você precisa definir uma nova senha antes de continuar.
       </p>
-      <form onSubmit={onSubmit} className="mt-4 flex flex-col gap-3">
+      <form onSubmit={onSubmit} noValidate className="mt-4 flex flex-col gap-3">
         {/* Regra e erro ficam fora do <label>: dentro dele entrariam no nome acessível do campo. */}
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor="senha-atual">Senha atual</label>
           <input
             id="senha-atual"
             type="password"
-            required
+            aria-required="true"
             value={senhaAtual}
             onChange={(e) => setSenhaAtual(e.target.value)}
             aria-invalid={erro?.campos.senhaAtual ? true : undefined}
@@ -102,8 +126,7 @@ export function TrocarSenhaPage() {
           <input
             id="nova-senha"
             type="password"
-            required
-            minLength={12}
+            aria-required="true"
             maxLength={128}
             value={novaSenha}
             onChange={(e) => setNovaSenha(e.target.value)}

@@ -20,7 +20,7 @@ public sealed class ListarProgramasValidator : AbstractValidator<ListarProgramas
     {
         RuleFor(x => x.DeUtc).Must(d => d.Kind == DateTimeKind.Utc).WithMessage("O horário precisa estar em UTC (terminar em Z).");
         RuleFor(x => x.AteUtc).Must(d => d.Kind == DateTimeKind.Utc).WithMessage("O horário precisa estar em UTC (terminar em Z).");
-        RuleFor(x => x.AteUtc).GreaterThan(x => x.DeUtc).WithMessage("ateUtc precisa ser depois de deUtc.");
+        RuleFor(x => x.AteUtc).GreaterThan(x => x.DeUtc).WithMessage("O fim do intervalo precisa ser depois do início.");
         RuleFor(x => x).Must(x => x.AteUtc <= x.DeUtc || x.AteUtc - x.DeUtc <= ListarProgramasQuery.IntervaloMaximo)
             .WithName("ateUtc").WithMessage("O intervalo pode ter no máximo 31 dias.");
     }

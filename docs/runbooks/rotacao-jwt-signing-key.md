@@ -5,7 +5,7 @@ Runbook da #10. Vale para o Compose de produção (`docker-compose.yml`, segredo
 ## O que a rotação faz (conferido no código)
 
 - A API **assina** o access token só com `Jwt__SigningKey` e **valida** com ela e, se existir, com `Jwt__SigningKeyAnterior`. Cada chave tem um `kid` próprio (8 hex do SHA-256 dela), então um token antigo é verificado pela chave certa.
-- O access token vale **15 minutos** (`EmissorDeTokens.DuracaoDoAccess`) e a validação tem tolerância de relógio de **30 s** (`ClockSkew`). Depois da troca, o último token assinado com a chave antiga expira em, no máximo, **15 min 30 s**.
+- O access token vale **15 minutos** (`EmissorDeTokens.DuracaoDoAccess`) e a validação não tem tolerância de relógio (`ClockSkew = 0`). Depois da troca, o último token assinado com a chave antiga expira em, no máximo, **15 min**.
 - O **refresh é opaco** (aleatório, guardado como hash no banco): não depende da chave JWT. Quem perde o access token recebe um novo pelo refresh, e a sessão não cai. Com a chave anterior ligada, nem o 401 intermediário acontece durante a janela.
 - A API recusa subir se `Jwt__SigningKey` não for base64url com 32 bytes ou mais, ou se `Jwt__SigningKeyAnterior` for igual à atual. Falha de boot aparece no log e o contêiner fica sem ficar `healthy`.
 
@@ -65,7 +65,7 @@ docker inspect -f '{{.State.StartedAt}}' "$(docker compose ps -q api)"
 
 5. **Confira**: `docker compose ps api` = `healthy`; o `StartedAt` (comando acima) é posterior à hora anotada; o login funciona com a chave nova. Uma sessão já aberta no navegador continua funcionando (o token antigo é validado pela anterior).
 
-6. **Espere 16 minutos** a partir do passo 4 (15 min de vida do token + 30 s de tolerância, com 30 s de margem).
+6. **Espere 16 minutos** a partir do passo 4 (15 min de vida do token, com 1 min de margem).
 
 7. **Tire a chave anterior.** Suba a API sem o override, e só então apague os dois arquivos da rotação:
 

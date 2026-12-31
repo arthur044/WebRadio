@@ -1,7 +1,7 @@
 # =============================================================================
 # WebRadio — infra/liquidsoap/radio.liq (E1-F15, esqueleto do Fluxo D)
 #
-#   fallback(track_sensitive=false, [ao vivo (harbor), fila da API, playlist local, tom])
+#   fallback(track_sensitive=false, [ao vivo (harbor), fila da API, playlist local (só com ROTACAO_LOCAL=1)]) -> mksafe (silêncio)
 #     -> output.icecast(%mp3 128k, mount=radio.mp3)
 #
 # Segurança (S-A08, S-A09):
@@ -12,13 +12,17 @@
 #   - metadados aplicados com metadata.map, NUNCA concatenados num "annotate:" (injeção de URI);
 #   - o log do harbor registra conexão/desconexão, nunca a senha; o identificador só aparece depois de passar na regex.
 # A API é chamada no listener interno: http://api:8081 (rede playout). Se a API cair, o stream continua
-# (a fila só fica vazia e o fallback toca a playlist local).
+# (a fila só fica vazia): em produção entra o silêncio do mksafe; no dev, no CI e no teste.sh, a playlist local (08 E4-D16).
 # =============================================================================
 
 settings.log.stdout := true
 settings.log.file := false
 settings.log.level := 3
 settings.init.allow_root := false
+# A URL pré-assinada vai como a API a assinou: a normalização do Liquidsoap trocaria o %2F por / antes do GET. Vale para o download da faixa (protocolo http da
+# stdlib), por isso é a opção global e não o parâmetro de um http.get. O aviso "different from normalized url" continua saindo na v2.4.6 mesmo com a opção
+# desligada (conferido na linha crua da requisição, que mantém o %2F): ele não diz o que foi enviado.
+settings.http.normalize_url := false
 
 # S-C02: o boot recusa segredo vazio, de exemplo ou curto (a mensagem nunca traz o valor). Harbor com senha vazia seria o pior caso (S-A08).
 def segredo(nome, minimo) =
@@ -76,8 +80,9 @@ instancia_playout =
     "00000000-0000-4000-8000-000000000001"
   end
 
-# Metadados das faixas que a API mandou, guardados POR URL e aplicados por metadata.map quando a faixa começa
-# (o request.dynamic busca a próxima enquanto a atual ainda toca: um valor único trocaria os títulos).
+# Metadados das faixas que a API mandou, guardados pelo RID DA REQUEST e aplicados por metadata.map quando a faixa começa
+# (o request.dynamic busca a próxima enquanto a atual ainda toca: um valor único trocaria os títulos). Não pela URL: com a rotação repetindo a faixa
+# única (E4-D4 v1.9), o pedido dela e a repetição assinados no mesmo segundo têm a MESMA URL, e a segunda resposta apagaria o pedidoId da primeira.
 # Nunca viram "annotate:": título e artista são dados, não fazem parte do URI.
 metas_da_api = ref([])
 # O log de "API fora do ar" sai só na transição: com a API caída são 12 tentativas por minuto.
@@ -104,10 +109,10 @@ def proxima() =
           ("wr_midia_id", uuid_ou_vazio(null.get(default="", item.midiaId))),
           ("wr_pedido_id", uuid_ou_vazio(null.get(default="", item.pedidoId)))
         ]
+        pedida = request.create(item.url)
         # No máximo as 8 últimas: uma faixa que nunca chegou a tocar não fica guardada para sempre.
-        resto = list.filter(fun (par) -> fst(par) != item.url, metas_da_api())
-        metas_da_api := list.prefix(8, [(item.url, meta), ...resto])
-        request.create(item.url)
+        metas_da_api := list.prefix(8, [(string(request.id(pedida)), meta), ...metas_da_api()])
+        pedida
       else
         # Sem a URL no log: ela pode trazer a assinatura.
         log.important(label="playout", "URL da API recusada (fora de #{prefixo_midia}).")
@@ -127,7 +132,7 @@ end
 fila_api = request.dynamic(retry_delay=5., proxima)
 
 def meta_da_api(m) =
-  list.assoc(default=[], m["initial_uri"], metas_da_api())
+  list.assoc(default=[], m["rid"], metas_da_api())
 end
 
 fila_api = metadata.map(update=true, meta_da_api, fila_api)
@@ -225,7 +230,7 @@ end
 # true = a API aceitou (202). O Conectado perdido é reenviado pela consulta periódica (conectado_avisado), senão o /stream/info
 # diria noAr:false com o locutor no ar até o fim do programa.
 def eventos_harbor(tipo, identificador) =
-  corpo = json()
+  corpo = json.object()
   corpo.add("tipo", tipo)
   corpo.add("identificador", identificador)
   corpo.add("ocorridoEmUtc", agora_iso())
@@ -254,7 +259,7 @@ def autenticar_harbor(login) =
     false
   else
     try
-      corpo = json()
+      corpo = json.object()
       corpo.add("usuario", usuario)
       corpo.add("senha", senha)
       corpo.add("enderecoIp", login.address)
@@ -375,15 +380,22 @@ end
 
 ao_vivo = metadata.map(update=false, sanear_ao_vivo, entrada_ao_vivo)
 
-# --------------------------------------------------------------- rotação local
-rotacao = playlist("/musica-teste", mode="randomize", reload_mode="watch")
+# --------------------------------------------------------------- rotação local (08 E4-D16)
+# Tons de teste só com ROTACAO_LOCAL=1 (docker-compose.dev.yml, CI e teste.sh), junto do volume /musica-teste. Em produção não há playlist local: biblioteca vazia
+# ou API fora = silêncio, que vem do mksafe, com o mount aberto no Icecast (o ouvinte não é desconectado). A variável decide, e não o conteúdo do diretório.
+rotacao_local =
+  if environment.get(default="", "ROTACAO_LOCAL") == "1" then
+    [playlist("/musica-teste", mode="randomize", reload_mode="watch")]
+  else
+    []
+  end
 
-radio = fallback(track_sensitive=false, [ao_vivo, fila_api, rotacao, sine()])
+radio = fallback(track_sensitive=false, [ao_vivo, fila_api, ...rotacao_local])
 radio = mksafe(radio)
 
 # --------------------------------------------------------------- eventos para a API
 def avisar_api(m) =
-  corpo = json()
+  corpo = json.object()
   corpo.add("tipo", "FaixaIniciada")
   corpo.add("titulo", limpar(m["title"]))
   corpo.add("artista", limpar(m["artist"]))

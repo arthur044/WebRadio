@@ -128,6 +128,21 @@ function arquivo(nome: string, tipo: string, bytes = 100) {
   return new File([new Uint8Array(bytes)], nome, { type: tipo })
 }
 
+/** `aaaa-mm-ddThh:mm` digitado nas duas caixas em pt-BR (a máscara põe as barras e os dois-pontos). */
+async function digitarDataHora(
+  user: ReturnType<typeof userEvent.setup>,
+  nome: string,
+  valor: string,
+) {
+  const [chave, hora] = valor.split('T')
+  const data = screen.getByLabelText(`${nome}: data`)
+  await user.clear(data)
+  await user.type(data, chave.split('-').reverse().join(''))
+  const caixaDaHora = screen.getByLabelText(`${nome}: hora`)
+  await user.clear(caixaDaHora)
+  await user.type(caixaDaHora, hora.replace(':', ''))
+}
+
 async function preencherBasico(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Título'), 'Promoção')
   await user.type(screen.getByLabelText('Mensagem'), 'Tudo com desconto')
@@ -181,8 +196,8 @@ describe('Administração de divulgações (E3-P04)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Nova divulgação' }))
     await preencherBasico(user)
-    await user.type(screen.getByLabelText(/Início da exibição/), '2026-11-01T09:00')
-    await user.type(screen.getByLabelText(/Fim da exibição/), '2026-11-08T18:30')
+    await digitarDataHora(user, 'Início da exibição', '2026-11-01T09:00')
+    await digitarDataHora(user, 'Fim da exibição', '2026-11-08T18:30')
     await user.clear(screen.getByLabelText(/Prioridade/))
     await user.type(screen.getByLabelText(/Prioridade/), '50')
     await user.click(screen.getByRole('button', { name: 'Criar divulgação' }))
@@ -326,8 +341,10 @@ describe('Administração de divulgações (E3-P04)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Editar Show de sexta' }))
 
-    expect(await screen.findByLabelText(/Início da exibição/)).toHaveValue('2026-11-01T09:00')
-    expect(screen.getByLabelText(/Fim da exibição/)).toHaveValue('2026-11-08T09:00')
+    expect(await screen.findByLabelText('Início da exibição: data')).toHaveValue('01/11/2026')
+    expect(screen.getByLabelText('Início da exibição: hora')).toHaveValue('09:00')
+    expect(screen.getByLabelText('Fim da exibição: data')).toHaveValue('08/11/2026')
+    expect(screen.getByLabelText('Fim da exibição: hora')).toHaveValue('09:00')
   })
 
   it('"Remover imagem" manda imagemChave null', async () => {
@@ -401,8 +418,8 @@ describe('Administração de divulgações (E3-P04)', () => {
     await preencherBasico(user)
     await user.clear(screen.getByLabelText(/Prioridade/))
     await user.type(screen.getByLabelText(/Prioridade/), '101')
-    await user.type(screen.getByLabelText(/Início da exibição/), '2026-11-08T09:00')
-    await user.type(screen.getByLabelText(/Fim da exibição/), '2026-11-01T09:00')
+    await digitarDataHora(user, 'Início da exibição', '2026-11-08T09:00')
+    await digitarDataHora(user, 'Fim da exibição', '2026-11-01T09:00')
     await user.click(screen.getByRole('button', { name: 'Criar divulgação' }))
 
     expect(screen.getByText('A prioridade é um número inteiro de 0 a 100.')).toBeInTheDocument()

@@ -1,9 +1,10 @@
-import { HubConnectionBuilder, HubConnectionState } from '@microsoft/signalr'
+import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import { useEffect } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useAlertasHarbor } from './alertasHarborStore'
 import { useAuthStore } from './authStore'
 import { getListenerId } from './listenerId'
+import { criarTokenDoHub } from './tokenDoHub'
 
 const HUB_URL = '/hubs/radio'
 
@@ -14,18 +15,43 @@ export function atrasoDeRetry(tentativa: number): number {
   return tentativa <= 0 ? 0 : Math.min(2 ** tentativa * 1000, ATRASO_MAX_MS)
 }
 
+/** Conexão que cai antes disso conta como queda rápida. */
+const CONEXAO_ESTAVEL_MS = 10_000
+
+/**
+ * Backoff mínimo contra o laço de conectar e cair (P10): uma conexão que abre zera a contagem do
+ * `withAutomaticReconnect`, então sem isto cada reconexão sairia na hora. `caiu` devolve a tentativa a usar em
+ * `atrasoDeRetry`: 0 depois de uma conexão que durou, e crescente enquanto ela cair logo após abrir.
+ */
+export function criarControleDeQuedas(agora: () => number = Date.now) {
+  let conectadoEm: number | null = null
+  let rapidas = 0
+  return {
+    conectou(): void {
+      conectadoEm = agora()
+    },
+    caiu(): number {
+      const durou = conectadoEm === null || agora() - conectadoEm >= CONEXAO_ESTAVEL_MS
+      rapidas = durou ? 0 : rapidas + 1
+      conectadoEm = null
+      return rapidas
+    },
+  }
+}
+
 /**
  * `withAutomaticReconnect` só cobre queda DEPOIS de conectado, e a política padrão desiste após
  * 4 tentativas. Aqui o `start()` inicial (e a retomada após `onclose`) repete com backoff até
  * conseguir ou até `cancelado()` virar true (unmount). `aoConectar` roda depois de cada `start()` que deu certo: o
  * handshake responde antes de a conexão entrar nos grupos (`RadioHub.OnConnectedAsync`), então um evento dessa janela
- * se perde e só a releitura por REST o recupera (E4-146).
+ * se perde e só a releitura por REST o recupera (E4-146). `aoFalhar` recebe o erro de cada tentativa.
  */
 export async function iniciarComRetry(
   connection: Pick<import('@microsoft/signalr').HubConnection, 'start' | 'state'>,
   cancelado: () => boolean,
   esperar: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
   aoConectar?: () => void,
+  aoFalhar?: (erro: unknown) => void,
 ): Promise<void> {
   for (let tentativa = 0; !cancelado(); tentativa++) {
     if (connection.state !== HubConnectionState.Disconnected) return
@@ -33,8 +59,9 @@ export async function iniciarComRetry(
       await connection.start()
       if (!cancelado()) aoConectar?.()
       return
-    } catch {
+    } catch (erro) {
       // Sem hub (deploy/rede) — a UI segue só com REST; tenta de novo com backoff.
+      aoFalhar?.(erro)
     }
     await esperar(atrasoDeRetry(tentativa + 1))
   }
@@ -138,7 +165,7 @@ export function invalidarEstadoDaRadio(queryClient: Pick<QueryClient, 'invalidat
  * reconexão automática. `listenerId` vai na query da conexão (o padrão do SignalR não dá pra
  * mandar em header customizado no handshake WebSocket); o token vai via `accessTokenFactory`,
  * lido da store a cada tentativa — nunca uma cópia presa no closure, porque ele pode ter
- * mudado (refresh) entre a conexão inicial e uma reconexão.
+ * mudado (refresh) entre a conexão inicial e uma reconexão — e renovado antes de vencer (`criarTokenDoHub`).
  */
 export function useRealtimeHub(): void {
   const queryClient = useQueryClient()
@@ -147,38 +174,58 @@ export function useRealtimeHub(): void {
 
   useEffect(() => {
     const jaProcessado = criarDedupe()
+    const tokenDoHub = criarTokenDoHub()
+    const quedas = criarControleDeQuedas()
+    let quedasRapidas = 0
     const connection = new HubConnectionBuilder()
       .withUrl(
         `${window.location.origin}${HUB_URL}?listenerId=${encodeURIComponent(getListenerId())}`,
         {
-          accessTokenFactory: () => useAuthStore.getState().accessToken ?? '',
+          accessTokenFactory: tokenDoHub.obter,
         },
       )
       .withAutomaticReconnect({
-        nextRetryDelayInMilliseconds: (ctx) => atrasoDeRetry(ctx.previousRetryCount),
+        nextRetryDelayInMilliseconds: (ctx) => {
+          // Contagem 0 é a própria queda; as seguintes são tentativas de reconexão que falharam.
+          if (ctx.previousRetryCount === 0) quedasRapidas = quedas.caiu()
+          else tokenDoHub.anotarFalha(ctx.retryReason)
+          return atrasoDeRetry(Math.max(ctx.previousRetryCount, quedasRapidas))
+        },
       })
+      // Em `Information`, o padrão, o SignalR imprime a URL do WebSocket com o `access_token` (P1).
+      .configureLogging(LogLevel.Warning)
       .build()
 
     registrarEventos(connection, queryClient, jaProcessado)
 
     // 02-api-rest.md §10 / E1-P07: eventos podem ter se perdido durante a queda, então ao
     // reconectar invalida explicitamente em vez de confiar só nos eventos que chegarem depois.
-    connection.onreconnected(() => invalidarEstadoDaRadio(queryClient))
+    const aoConectar = () => {
+      quedas.conectou()
+      invalidarEstadoDaRadio(queryClient)
+    }
+    connection.onreconnected(aoConectar)
 
     let cancelado = false
-    // Rede de segurança: se mesmo assim a conexão fechar, volta a tentar com backoff.
+    let espera: ReturnType<typeof setTimeout> | undefined
     const iniciar = () =>
       void iniciarComRetry(
         connection,
         () => cancelado,
         undefined,
-        () => invalidarEstadoDaRadio(queryClient),
+        aoConectar,
+        tokenDoHub.anotarFalha,
       )
-    connection.onclose(iniciar)
+    // Rede de segurança: se mesmo assim a conexão fechar, volta a tentar com backoff.
+    connection.onclose(() => {
+      if (cancelado) return
+      espera = setTimeout(iniciar, atrasoDeRetry(quedas.caiu()))
+    })
     iniciar()
 
     return () => {
       cancelado = true
+      clearTimeout(espera)
       void connection.stop()
     }
   }, [queryClient, usuarioId])

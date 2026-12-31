@@ -170,7 +170,7 @@ public static class TextoSeguroExtensions
             var nome = contexto.DisplayName;
             if (string.IsNullOrEmpty(texto))
             {
-                contexto.AddFailure($"{nome} é obrigatório.");
+                contexto.AddFailure($"Preencha o campo {nome}.");
                 return;
             }
 

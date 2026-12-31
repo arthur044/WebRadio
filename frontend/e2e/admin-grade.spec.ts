@@ -42,8 +42,14 @@ test('Admin cria, edita (If-Match), vê o conflito de horário e cancela um prog
     const form = page.getByRole('form', { name: 'Novo programa' })
     await form.getByLabel('Título').fill(titulo)
     await form.getByLabel('Locutor').selectOption({ index: 1 })
-    await form.getByLabel(/^Início/).fill(inicio)
-    await form.getByLabel(/^Fim/).fill(fim)
+    for (const [nome, valor] of [
+      ['Início', inicio],
+      ['Fim', fim],
+    ]) {
+      const [chave, horario] = valor.split('T')
+      await form.getByLabel(`${nome}: data`).fill(chave.split('-').reverse().join('/'))
+      await form.getByLabel(`${nome}: hora`).fill(horario)
+    }
     return form
   }
 

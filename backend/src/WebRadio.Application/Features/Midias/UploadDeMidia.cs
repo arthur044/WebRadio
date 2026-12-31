@@ -56,12 +56,12 @@ public sealed class IniciarUploadValidator : AbstractValidator<IniciarUploadComm
         When(x => x.TipoMidia == TipoMidia.Musica || x.Titulo is { Length: > 0 }, () => RuleFor(x => x.Titulo).TextoSeguro(TamanhoTitulo));
         When(x => x.Artista is { Length: > 0 }, () => RuleFor(x => x.Artista).TextoSeguro(TamanhoArtista));
         RuleFor(x => x.MimeTypeDeclarado).Must(m => m is not null && MimesDeclaraveis.Contains(m))
-            .WithMessage("mimeTypeDeclarado precisa ser audio/mpeg, audio/ogg, audio/wav, audio/x-wav ou audio/flac.");
-        RuleFor(x => x.TamanhoBytes).GreaterThan(0).WithMessage("tamanhoBytes precisa ser positivo.");
+            .WithMessage("Formato de áudio não aceito. Envie MP3, OGG, WAV ou FLAC.");
+        RuleFor(x => x.TamanhoBytes).GreaterThan(0).WithMessage("O arquivo está vazio.");
         // Antes da policy (08 E4-F02): o tipo desconhecido já caiu na regra do enum e não deve estourar aqui.
         When(x => Enum.IsDefined(x.TipoMidia), () =>
             RuleFor(x => x.TamanhoBytes).Must((x, t) => t <= opcoes.Limite(x.TipoMidia).TamanhoMaximoBytes)
-                .WithMessage(x => $"tamanhoBytes acima do limite de {opcoes.Limite(x.TipoMidia).TamanhoMaximoBytes} bytes para {x.TipoMidia}."));
+                .WithMessage(x => $"O arquivo passa do limite de {opcoes.Limite(x.TipoMidia).TamanhoMaximoBytes / (1024 * 1024)} MB para este tipo de mídia."));
     }
 }
 
