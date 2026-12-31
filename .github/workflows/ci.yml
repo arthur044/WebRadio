@@ -497,6 +497,8 @@ jobs:
             exit 1
           fi
 
+  # CI Win: o smoke da mídia (Épico 4, ~7 min com as esperas de ciclo do Worker e do playout) roda no job compose-midia, com um stack
+  # próprio, e o E2E no preview (que não usa o stack) no job e2e-preview; os três rodam em paralelo.
   compose-smoke:
     name: Compose (smoke da Definição de Pronto)
     runs-on: ubuntu-latest
@@ -555,15 +557,9 @@ jobs:
       # rede com subnet, conectada ao web) e o X-Forwarded-For forjado ainda barrado; com o Redis parado o throttle cai para o SQL, o
       # health fica Degraded e o 2º pedido do mesmo dispositivo segue 429. O trap do script apaga wr:throttle:pedido:* e religa o Redis,
       # para o E2E logo abaixo não herdar o limite por IP. Roda antes do E2E de propósito.
+      # O smoke da mídia (Épico 4) saiu daqui: job compose-midia.
       - name: Smoke dos pedidos (DoD 2 e 3 do Épico 3)
         run: infra/scripts/smoke-pedidos.sh
-
-      # Épico 4, DoD 1 (upload), 3 (S-C01), 4 (antivírus) e 7 (limites do S-M06), E4-F10: sobe o clamd REAL só com a assinatura de teste (docker-compose.smoke.yml, sem
-      # baixar a base do freshclam) e recria o Worker com ele; envia pelo nginx com a POST policy como o browser; para o clamd por 4 ciclos e confere a quota configurada.
-      # Roda antes do E2E: o trap religa o clamd.
-      - name: Smoke da mídia (DoD 1, 3, 4 e 7 do Épico 4)
-        timeout-minutes: 20
-        run: infra/scripts/smoke-midia.sh
 
       # DoD 2: o player toca o /stream/radio.mp3 real (Liquidsoap -> Icecast -> nginx) sem pausar ao navegar entre Mural, Grade e
       # Pedir Música. E2-P01/P02 (DoD 1 do Épico 2): com o Worker de verdade, o selo Ao Vivo aparece e some na grade sem recarregar,
@@ -589,19 +585,6 @@ jobs:
           export E2E_ADMIN_EMAIL E2E_ADMIN_SENHA E2E_ADMIN_SENHA_NOVA E2E_LOCUTOR_SENHA
           npx playwright test --reporter=list
 
-      # S-M10 (refresh entre abas): usa a fixture refresh-probe e mocks de rota, que só existem no build e2e (a imagem de produção
-      # não os tem, Guardian H2), então roda no vite preview do build e2e e não contra o :8080.
-      # Pedir Música e Mural (Épico 3) também usam rotas mockadas (a API é simulada, inclusive o 429 com Retry-After), então rodam aqui.
-      - name: E2E no preview (build e2e) - refresh entre abas (S-M10), Pedir Música e Mural
-        working-directory: frontend
-        env:
-          CI: "true"
-          E2E_CHANNEL: chrome
-        run: |
-          set -euo pipefail
-          npm run build:e2e
-          npx playwright test e2e/refresh-cross-tab.spec.ts e2e/pedir-musica.spec.ts e2e/mural.spec.ts --reporter=list
-
       - name: Estado e logs em caso de falha
         if: failure()
         run: |
@@ -618,6 +601,92 @@ jobs:
       - name: Derrubar
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml down -v
+
+  # CI Win: o smoke da mídia num stack só dele, em paralelo ao compose-smoke. Com SMOKE_MIDIA_SOZINHO=1 o próprio script faz a troca de senha
+  # pendente do Admin semeado (antes feita pelo smoke do ao vivo) e pula as esperas da janela do limite por IP (que só protegiam o E2E seguinte).
+  compose-midia:
+    name: Compose (smoke da mídia, Épico 4)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule'
+    needs: seguranca
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Segredos gerados NO runner (nenhum segredo cadastrado no GitHub)
+        run: infra/scripts/gerar-segredos.sh dev
+
+      - name: Build das imagens
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
+
+      - name: Subir e esperar healthy, com o seed de dev ligado
+        env:
+          SEED_DEV_DATA: "true"
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait --wait-timeout 180
+
+      - name: Senha nova do Admin (mascarada)
+        run: |
+          set -euo pipefail
+          # Sem '-' no início: o valor vira argumento de CLI em outros passos e viraria flag.
+          nova="$(openssl rand -base64 24 | tr '+/' '-_')"
+          while [ "${nova#-}" != "$nova" ]; do nova="$(openssl rand -base64 24 | tr '+/' '-_')"; done
+          echo "::add-mask::${nova}"
+          echo "E2E_ADMIN_SENHA_NOVA=${nova}" >> "$GITHUB_ENV"
+
+      # Épico 4, DoD 1 (upload), 3 (S-C01), 4 (antivírus) e 7 (limites do S-M06), E4-F10: sobe o clamd REAL só com a assinatura de teste (docker-compose.smoke.yml, sem
+      # baixar a base do freshclam) e recria o Worker com ele; envia pelo nginx com a POST policy como o browser; para o clamd por 4 ciclos e confere a quota configurada.
+      - name: Smoke da mídia (DoD 1, 3, 4 e 7 do Épico 4)
+        timeout-minutes: 20
+        env:
+          SMOKE_MIDIA_SOZINHO: "1"
+        run: infra/scripts/smoke-midia.sh
+
+      - name: Estado e logs em caso de falha
+        if: failure()
+        run: |
+          f=(-f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml)
+          docker compose "${f[@]}" ps -a
+          docker compose "${f[@]}" ps -aq | xargs -r docker inspect -f '{{.Name}} exit={{.State.ExitCode}} OOMKilled={{.State.OOMKilled}}'
+          docker compose "${f[@]}" logs --no-color --tail 80
+
+      - name: Derrubar
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml down -v
+
+  # CI Win: o E2E no preview do build e2e não usa o stack (as rotas são mockadas), então não espera o build das imagens nem os smokes.
+  e2e-preview:
+    name: Frontend (E2E no preview do build e2e)
+    runs-on: ubuntu-latest
+    if: github.event_name != 'schedule'
+    needs: seguranca
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # S-M10 (refresh entre abas): usa a fixture refresh-probe e mocks de rota, que só existem no build e2e (a imagem de produção
+      # não os tem, Guardian H2), então roda no vite preview do build e2e e não contra o :8080.
+      # Pedir Música e Mural (Épico 3) também usam rotas mockadas (a API é simulada, inclusive o 429 com Retry-After), então rodam aqui.
+      - name: E2E no preview (build e2e) - refresh entre abas (S-M10), Pedir Música e Mural
+        working-directory: frontend
+        env:
+          CI: "true"
+          E2E_CHANNEL: chrome
+        run: |
+          set -euo pipefail
+          node --version
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run build:e2e
+          npx playwright test e2e/refresh-cross-tab.spec.ts e2e/pedir-musica.spec.ts e2e/mural.spec.ts --reporter=list
 
   # E5-F05: a base de PRODUÇÃO (docker-compose.yml, sem o dev.yml) de pé atrás do Caddy, com o certificado de uma CA interna (`tls internal`, nunca o Let's Encrypt).
   # Confere por https:// o que o job `compose-smoke` (que é do dev, em http://localhost:8080) não alcança: só 80/443 publicadas e nada em IPv6, o IP real do
