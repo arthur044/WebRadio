@@ -33,7 +33,8 @@ public sealed class Cenario(BancoDeTeste banco)
 
     public byte[] ChaveJwt { get; } = RandomNumberGenerator.GetBytes(48);
 
-    public SenhaHasher Hasher { get; } = new();
+    // Custo de teste (1.000 iterações, construtor internal): o custo real de 210 mil tem teste próprio no SenhaHasherTests.
+    public SenhaHasher Hasher { get; } = new(Math.Max(1, Environment.ProcessorCount), TimeSpan.FromSeconds(5), 1_000);
 
     public EmissorDeTokens Tokens => new(ChaveJwt, Relogio);
 

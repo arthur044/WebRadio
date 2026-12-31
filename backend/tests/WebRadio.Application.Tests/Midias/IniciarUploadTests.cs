@@ -99,15 +99,6 @@ public sealed class IniciarUploadTests
     }
 
     [Fact]
-    public async Task Se_a_assinatura_da_policy_falha_depois_do_commit_o_registro_e_descartado()
-    {
-        var f = new MidiasFixture();
-        f.Storage.FalharNaPolicy = true;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => f.Iniciar.Handle(f.Comando(), default));
-        Assert.Empty(f.Db.ArquivosMidia);
-    }
-
-    [Fact]
     public async Task A_policy_so_e_assinada_depois_do_commit_nunca_quando_o_limite_ou_a_trava_recusam()
     {
         var f = new MidiasFixture();

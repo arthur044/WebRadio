@@ -57,8 +57,25 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             // O SQL do playout (UPDLOCK, READPAST, coluna calculada) só existe no SQL Server: aqui a fila está sempre vazia (204); o SQL real tem teste próprio na Infrastructure.
             services.AddScoped<WebRadio.Application.Abstracoes.IFilaDoPlayout, FilaDoPlayoutVazia>();
             services.AddScoped<WebRadio.Application.Features.Relatorios.IRelatorioDeReproducoes, RelatorioFalso>();
+
+            // O SenhaHasher da composição (registrado por fábrica) troca de custo: o mesmo semáforo e o mesmo fluxo, com 1.000
+            // iterações em vez de 210 mil. Cada login e cada usuário criado pagava ~100 ms de PBKDF2, metade do tempo desta
+            // suíte; o custo real tem teste próprio (SenhaHasherTests). Um hasher que o teste injeta (instância) não é tocado.
+            var hasher = services.LastOrDefault(d => d.ServiceType == typeof(WebRadio.Application.Abstracoes.ISenhaHasher));
+            if (hasher?.ImplementationFactory is not null)
+            {
+                services.Remove(hasher);
+                services.AddSingleton<WebRadio.Application.Abstracoes.ISenhaHasher>(sp => HasherDeTeste(
+                    int.TryParse(sp.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()["Seguranca:HashMaxConcorrencia"], out var max) && max >= 1
+                        ? max
+                        : Math.Max(1, Environment.ProcessorCount)));
+            }
         });
     }
+
+    /// <summary>O SenhaHasher real com custo de teste (1.000 iterações).</summary>
+    public static WebRadio.Infrastructure.Seguranca.SenhaHasher HasherDeTeste(int limiteConcorrencia = 0)
+        => new(limiteConcorrencia >= 1 ? limiteConcorrencia : Math.Max(1, Environment.ProcessorCount), TimeSpan.FromSeconds(5), 1_000);
 
     private sealed class SocketSimulado(ApiFactory f) : Microsoft.AspNetCore.Hosting.IStartupFilter
     {

@@ -110,10 +110,9 @@ public class LimpezaDeImagensOrfasTests(BancoDeTeste banco) : IClassFixture<Banc
         var intermediario = new StorageQueCriaDivulgacaoNaListagem(real, _c, chave, dono.Id);
         try
         {
-            var r = await new Manutencao(db, intermediario, relogio).ExecutarAsync(default);
+            await new Manutencao(db, intermediario, relogio).ExecutarAsync(default);
 
             Assert.True(await ExisteAsync(admin, chave));
-            Assert.True(r.ImagensApagadas >= 0);
         }
         finally
         {

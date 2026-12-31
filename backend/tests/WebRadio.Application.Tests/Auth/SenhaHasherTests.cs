@@ -33,7 +33,7 @@ public class SenhaHasherTests
     {
         var nome = Guid.NewGuid().ToString();
         var db = NovoDb(nome);
-        var hasher = new HasherContador();
+        var hasher = new HasherContador(new SenhaHasher()); // o custo real: 10 mil iterações é "antigo" diante das 210 mil
         var u = new Usuario(Guid.NewGuid(), "Ana", "ana@example.com", HashAntigo(SenhaOk, 10_000), WebRadio.Domain.Enums.Role.Admin, true, Agora);
         db.Usuarios.Add(u);
         db.SaveChanges();

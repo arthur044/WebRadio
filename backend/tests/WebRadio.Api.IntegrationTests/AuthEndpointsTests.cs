@@ -144,13 +144,14 @@ public class AuthEndpointsTests
     }
 
     [Fact]
-    public async Task Registrar_tem_limite_de_3_por_hora_por_IP()
+    public async Task Registrar_tem_limite_de_3_por_hora_por_IP_e_o_Retry_After_reflete_a_janela_de_1h_e_nao_60s()
     {
         var c = Cliente(NovaFactory("203.0.113.30"));
-        HttpStatusCode ultimo = default;
+        HttpResponseMessage r = null!;
         for (var i = 0; i < 4; i++)
-            ultimo = (await c.PostAsJsonAsync("/api/v1/auth/registrar", new { nome = "N", email = $"n{i}@example.com", senha = Senha })).StatusCode;
-        Assert.Equal(HttpStatusCode.TooManyRequests, ultimo);
+            r = await c.PostAsJsonAsync("/api/v1/auth/registrar", new { nome = "N", email = $"n{i}@example.com", senha = Senha });
+        Assert.Equal(HttpStatusCode.TooManyRequests, r.StatusCode);
+        Assert.True(r.Headers.RetryAfter!.Delta!.Value.TotalSeconds > 60);
     }
 
     [Fact]
@@ -245,7 +246,7 @@ public class AuthEndpointsTests
     [Fact]
     public async Task Requisicao_rejeitada_pelo_limiter_NAO_gasta_hash_de_senha()
     {
-        var contado = new HasherContado(new WebRadio.Infrastructure.Seguranca.SenhaHasher());
+        var contado = new HasherContado(ApiFactory.HasherDeTeste());
         var c = NovaFactory("203.0.113.40")
             .WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<WebRadio.Application.Abstracoes.ISenhaHasher>(contado)))
             .CreateClient(new() { BaseAddress = new Uri("http://localhost") });
@@ -284,17 +285,6 @@ public class AuthEndpointsTests
         var problema = await r.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(413, problema.GetProperty("status").GetInt32());
         Assert.Equal("/erros/corpo-grande-demais", problema.GetProperty("type").GetString());
-    }
-
-    [Fact]
-    public async Task Retry_After_do_registrar_reflete_a_janela_de_1h_e_nao_60s()
-    {
-        var c = Cliente(NovaFactory("203.0.113.90"));
-        HttpResponseMessage r = null!;
-        for (var i = 0; i < 4; i++)
-            r = await c.PostAsJsonAsync("/api/v1/auth/registrar", new { nome = "N", email = $"r{i}@example.com", senha = Senha });
-        Assert.Equal(HttpStatusCode.TooManyRequests, r.StatusCode);
-        Assert.True(r.Headers.RetryAfter!.Delta!.Value.TotalSeconds > 60);
     }
 
     [Fact]
