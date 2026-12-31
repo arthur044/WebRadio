@@ -15,8 +15,7 @@ public sealed class SenhaHasher : ISenhaHasher
     /// <summary>OWASP (2023): ≥ 210.000 para PBKDF2-HMAC-SHA512. Medido: ~100 ms por verificação num núcleo moderno.</summary>
     public const int Iteracoes = 210_000;
 
-    private readonly PasswordHasher<Usuario> _hasher =
-        new(Options.Create(new PasswordHasherOptions { IterationCount = Iteracoes, CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3 }));
+    private readonly PasswordHasher<Usuario> _hasher;
 
     // Hash de uma senha aleatória descartada, com as MESMAS opções: gasta o mesmo PBKDF2 quando não há conta (S-A12).
     private readonly string _hashFicticio;
@@ -36,9 +35,20 @@ public sealed class SenhaHasher : ISenhaHasher
     {
     }
 
-    public SenhaHasher(int limiteConcorrencia, TimeSpan esperaMaxima)
+    public SenhaHasher(int limiteConcorrencia, TimeSpan esperaMaxima) : this(limiteConcorrencia, esperaMaxima, Iteracoes)
+    {
+    }
+
+    /// <summary>
+    /// Só para os projetos de teste (InternalsVisibleTo): o mesmo semáforo, o mesmo hash fictício e o mesmo formato V3, com
+    /// menos iterações. O PBKDF2 de 210 mil iterações era metade do tempo da suíte do backend; o custo real tem teste próprio
+    /// (SenhaHasherTests). A composição da Api e do Worker usa sempre os construtores públicos, com <see cref="Iteracoes"/>.
+    /// </summary>
+    internal SenhaHasher(int limiteConcorrencia, TimeSpan esperaMaxima, int iteracoes)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(limiteConcorrencia, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(iteracoes, 1);
+        _hasher = new(Options.Create(new PasswordHasherOptions { IterationCount = iteracoes, CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3 }));
         _vagas = new SemaphoreSlim(limiteConcorrencia, limiteConcorrencia);
         _esperaMaxima = esperaMaxima;
         _hashFicticio = _hasher.HashPassword(null!, Guid.NewGuid().ToString("N"));

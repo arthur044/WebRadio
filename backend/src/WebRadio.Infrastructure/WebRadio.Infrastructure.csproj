@@ -28,9 +28,11 @@
     <EmbeddedResource Include="Seguranca\senhas-vazadas.txt" LogicalName="senhas-vazadas.txt" />
   </ItemGroup>
 
-  <!-- Costura internal do MinioObjectStorage (cliente falso nos testes de unidade). -->
+  <!-- Costura internal do MinioObjectStorage (cliente falso nos testes de unidade) e o SenhaHasher com custo de teste. -->
   <ItemGroup>
     <InternalsVisibleTo Include="WebRadio.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="WebRadio.Application.Tests" />
+    <InternalsVisibleTo Include="WebRadio.Api.IntegrationTests" />
   </ItemGroup>
 
 </Project>

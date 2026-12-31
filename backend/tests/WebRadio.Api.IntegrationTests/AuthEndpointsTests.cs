@@ -246,7 +246,7 @@ public class AuthEndpointsTests
     [Fact]
     public async Task Requisicao_rejeitada_pelo_limiter_NAO_gasta_hash_de_senha()
     {
-        var contado = new HasherContado(new WebRadio.Infrastructure.Seguranca.SenhaHasher());
+        var contado = new HasherContado(ApiFactory.HasherDeTeste());
         var c = NovaFactory("203.0.113.40")
             .WithWebHostBuilder(b => b.ConfigureServices(s => s.AddSingleton<WebRadio.Application.Abstracoes.ISenhaHasher>(contado)))
             .CreateClient(new() { BaseAddress = new Uri("http://localhost") });
