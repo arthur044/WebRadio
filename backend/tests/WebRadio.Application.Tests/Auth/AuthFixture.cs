@@ -13,9 +13,10 @@ public sealed class RelogioFalso(DateTime inicio) : IClock
 }
 
 /// <summary>Conta as verificações PBKDF2: o login precisa gastar EXATAMENTE uma em todo caminho (S-A12).</summary>
-public sealed class HasherContador : ISenhaHasher
+/// <remarks>Por padrão com o custo de teste (<see cref="AuthFixture.HasherDeTeste"/>); quem testa o custo real passa um <c>new SenhaHasher()</c>.</remarks>
+public sealed class HasherContador(SenhaHasher? real = null) : ISenhaHasher
 {
-    private readonly SenhaHasher _real = new();
+    private readonly SenhaHasher _real = real ?? AuthFixture.HasherDeTeste();
     public int Verificacoes { get; private set; }
     public string Hash(string senha) => _real.Hash(senha);
     public ResultadoSenha Verificar(string hash, string senha) { Verificacoes++; return _real.Verificar(hash, senha); }
@@ -39,6 +40,9 @@ public static class AuthFixture
     public static readonly DateTime Agora = new(2026, 10, 1, 12, 0, 0, DateTimeKind.Utc);
     public static readonly byte[] IpHash = new byte[32];
     public const string SenhaOk = "uma-senha-bem-longa-123";
+
+    /// <summary>PBKDF2 do SenhaHasher real com 1.000 iterações: o custo de produção (210 mil) só onde ele é o assunto.</summary>
+    public static SenhaHasher HasherDeTeste() => new(Math.Max(1, Environment.ProcessorCount), TimeSpan.FromSeconds(5), 1_000);
 
     public static RadioDbContext NovoDb(string? nome = null)
         => new(new DbContextOptionsBuilder<RadioDbContext>().UseInMemoryDatabase(nome ?? Guid.NewGuid().ToString()).Options);
