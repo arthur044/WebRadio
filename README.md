@@ -203,6 +203,10 @@ O pendente de atualizar as imagens do SQL Server e do Liquidsoap antes do upload
 | Spec 09 v1.2: backup externo opcional, disco de 3× a biblioteca e o limite da cópia externa corrigido (E5-D11) | #172 | Na `main` |
 | Guia de deploy para o dono do produto, [`docs/deploy.md`](docs/deploy.md) (E5-L01) | #173 | Na `main` |
 | Robustez antes do deploy (E5-F04, fecha a issue #25): outbox com backoff por evento, banco fora e applock estourado em 503, índice do outbox sem eventos parados | #175 | Na `main` |
+| Passada da checklist de segurança do `05` §8 na base de produção (E5-S01): nenhum achado CRÍTICO nem ALTO aberto; relatório na issue #178 | — | Feita |
+| Isolamento real do banco documentado em [`docs/conexao-sql-server.md`](docs/conexao-sql-server.md) §4.1 | #177 | Na `main` |
+| Spec 09 com os riscos do E5-S01 na tabela do E5-N01 | #179 | Na `main` |
+| Imagens de SQL Server, Redis e ClamAV com digests novos, antes da primeira subida (E5-S01) | #180 | Na `main` |
 
 - **Produção**: só o Caddy publica portas (`80` e `443`). Certificado automático, HSTS de 1 dia no primeiro deploy (sobe para 1 ano depois de uma semana). Sem IPv6 na v1 (sem registro AAAA). Operação em [`docs/runbooks/borda-https.md`](docs/runbooks/borda-https.md).
 - **Backup**: o serviço `backup` (perfil `backup`) grava o `.bak` do banco e o espelho de `midia/` e `publico/` num repositório restic local; **com a cópia externa ligada**, copia também para um bucket S3 versionado (`BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET` e `secrets/backup_s3_*`). Sem ela, o log traz o aviso `BACKUP_EXTERNO_NAO_CONFIGURADO` e só há cópia local. A perda máxima é de 1 dia. A `restic_senha` precisa ser guardada **fora do servidor**: sem ela nenhum backup abre. Operação, restauração e o caso de invasão suspeita (restaurar o ponto **anterior** à suspeita) estão em [`docs/runbooks/backup-e-restauracao.md`](docs/runbooks/backup-e-restauracao.md).
@@ -213,7 +217,7 @@ O pendente de atualizar as imagens do SQL Server e do Liquidsoap antes do upload
 ## O que vem a seguir
 
 - **Épico 4**: conferir a Definição de Pronto item a item.
-- **Épico 5**: a revisão dos riscos aceitos com o dono do produto (E5-N01) e o deploy, depois do checklist de segurança do `05` na base de produção (E5-S01).
+- **Épico 5**: a revisão dos riscos aceitos com o dono do produto (E5-N01) e o deploy. O checklist de segurança do `05` na base de produção (E5-S01) está feito; no dia do deploy falta conferir a exceção do Caddy (`CVE-2026-78661`, prazo 2026-12-23, issue #178).
 - **v2**: imagem de divulgação no `sanitizer` (E5-F01), grade recorrente, métricas de audiência e busca de texto.
 
 ## Como contribuir
@@ -304,6 +308,6 @@ WebRadio é licenciado sob a [MIT License](LICENSE).
 
 ---
 
-**Versão**: Épico 4 entregue; Épico 5 em andamento (spec 09 v1.2; borda HTTPS, backup, guia de deploy e robustez na `main`)  
-**Última atualização**: 2026-11-23  
+**Versão**: Épico 4 entregue; Épico 5 em andamento (spec 09 v1.2; borda HTTPS, backup, guia de deploy, robustez e checklist de segurança feitos)  
+**Última atualização**: 2026-11-30  
 **Mantido por**: Nexus (Planejador), Forge (Backend), Atlas (DBA), Prism (Frontend), Lore (Documentação)
