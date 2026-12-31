@@ -12,6 +12,8 @@
 #   Com CACHE_GRAVAR=1 também grava o cache novo (mode=max, todas as etapas) em <dir>.novo/<serviço> e no fim troca um pelo outro (o cache local
 #   do BuildKit só cresce se a pasta for reaproveitada). Gravar custa ~1-2 min (medido: 76 s e 122 s para o minio-init e o sanitizer), quase o
 #   que o cache economiza, por isso só a main grava; os PRs só leem.
+#   CACHE_SERVICOS="a b c" limita o cache a esses serviços (os outros constroem como sempre, sem ler nem gravar cache). Medido no CI (#228): com
+#   todas as imagens o cache tinha 6,5 GiB (as camadas do SDK do .NET e do Node) e só lê-lo custava 60-80 s; o limite de cache do repositório é 10 GB.
 # =============================================================================
 set -euo pipefail
 
@@ -32,17 +34,18 @@ mkdir -p "$CACHE"
 docker compose "$@" config --format json | python3 -I -c '
 import json, sys
 cache, novo, gravar = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+so = set(sys.argv[4].split())
 servicos = json.load(sys.stdin)["services"]
 saida = {"services": {}}
 for nome, s in sorted(servicos.items()):
-    if "build" not in s:
+    if "build" not in s or (so and nome not in so):
         continue
     build = {"cache_from": [f"type=local,src={cache}/{nome}"]}
     if gravar:
         build["cache_to"] = [f"type=local,dest={novo}/{nome},mode=max"]
     saida["services"][nome] = {"build": build}
 json.dump(saida, sys.stdout)
-' "$CACHE" "$CACHE.novo" "$GRAVAR" > "$TMP/cache.json"
+' "$CACHE" "$CACHE.novo" "$GRAVAR" "${CACHE_SERVICOS:-}" > "$TMP/cache.json"
 
 # O compose constrói pelo `buildx bake`, que exige permissão explícita para ler e gravar pastas fora do contexto (o cache em $RUNNER_TEMP).
 # BUILDX_BAKE_ENTITLEMENTS_FS=0 dá essa permissão só a este comando, cujas pastas vêm do próprio script (o cache e o novo cache).
