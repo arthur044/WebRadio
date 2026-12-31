@@ -507,10 +507,11 @@ services:
   # ------------------------------------------------------------------ borda
   # Borda HTTPS (E5-D1, E5-D9): o ÚNICO contêiner que escuta na internet (80 e 443). Termina o TLS (Let's Encrypt, renovação sozinha, certificados no volume edge-data) e repassa tudo ao nginx do
   # `web`. Portas em 0.0.0.0, explícito: no [::] o docker-proxy entrega o IP DELE ao Caddy e o IP real do ouvinte se perde (E5-D12: sem IPv6 na v1). Sem HTTP/3 (UDP 443 fechado).
-  # Imagem oficial por digest (caddy:2.11.9-alpine). Roda como root DENTRO do contêiner, mas sem nenhuma capability além de NET_BIND_SERVICE, com rootfs só leitura e escrita só nos
+  # Imagem própria (infra/edge/Dockerfile: caddy v2.11.9 compilado com Go 1.27.5 e x/net 0.64.0 desde 2026-12-31, #220; a oficial tinha 20 HIGH corrigíveis). Roda como root DENTRO do contêiner, mas sem nenhuma capability além de NET_BIND_SERVICE, com rootfs só leitura e escrita só nos
   # dois volumes (o root do contêiner é dono deles; sem DAC_OVERRIDE não escreve em mais nada). O `tls.caddy` escolhe o modo do TLS: o de produção (só Let's Encrypt) ou, no override do CI, `internal`.
   edge:
-    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 # 2.11.9-alpine
+    build: { context: ., dockerfile: infra/edge/Dockerfile }
+    image: webradio-edge:local
     <<: *endurecido
     cap_add: [NET_BIND_SERVICE]
     environment:
