@@ -412,11 +412,20 @@ jobs:
       - name: trivy fs (lockfiles do frontend)
         run: trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 frontend/package-lock.json
 
-      - name: Build das imagens do projeto
+      # CI Win: o cache das camadas do build (o ffmpeg do sanitizer, o mc do minio-init, o restore do .NET) vem da última rodada da main. PR só
+      # LÊ; quem grava é o compose-producao no push da main (o único que constrói TODAS as imagens, com o perfil backup). Sem cache, build do zero.
+      - name: Cache das camadas do build (leitura)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ github.sha }}
+          restore-keys: buildkit-
+
+      - name: Build das imagens do projeto (com o cache de camadas)
         run: |
           infra/scripts/gerar-segredos.sh dev
           # --profile backup: a imagem do backup/restaurar (restic, sqlcmd e mc) só se constrói com o perfil.
-          docker compose -f docker-compose.yml --profile backup build
+          infra/scripts/build-com-cache.sh "$RUNNER_TEMP/buildkit" -f docker-compose.yml --profile backup
 
       - name: trivy image (HIGH e CRITICAL com correção disponível) em cada imagem construída
         run: |
@@ -520,8 +529,17 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml config --quiet
 
-      - name: Build das imagens
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
+      # CI Win: o cache das camadas do build (o ffmpeg do sanitizer, o mc do minio-init, o restore do .NET) vem da última rodada da main. PR só
+      # LÊ; quem grava é o compose-producao no push da main (o único que constrói TODAS as imagens, com o perfil backup). Sem cache, build do zero.
+      - name: Cache das camadas do build (leitura)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ github.sha }}
+          restore-keys: buildkit-
+
+      - name: Build das imagens (com o cache de camadas)
+        run: infra/scripts/build-com-cache.sh "$RUNNER_TEMP/buildkit" -f docker-compose.yml -f docker-compose.dev.yml
 
       - name: Subir e esperar healthy (DoD 1, < 3 min), com o seed de dev ligado (E2-A03)
         env:
@@ -662,8 +680,27 @@ jobs:
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.smoke.yml -f docker-compose.ci-prod.yml config --quiet
 
-      - name: "Build das imagens (com o perfil backup, para a imagem do backup e do restaurar)"
-        run: docker compose -f docker-compose.yml --profile backup build
+      # CI Win: o cache das camadas do build (o ffmpeg do sanitizer, o mc do minio-init, o restore do .NET) vem da última rodada da main. PR só
+      # LÊ; quem grava é o compose-producao no push da main (o único que constrói TODAS as imagens, com o perfil backup). Sem cache, build do zero.
+      - name: Cache das camadas do build (leitura)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ github.sha }}
+          restore-keys: buildkit-
+
+      - name: "Build das imagens (com o perfil backup, para a imagem do backup e do restaurar), com o cache de camadas"
+        env:
+          # Só o push da main grava o cache (exportar custa ~1-2 min); os PRs só leem.
+          CACHE_GRAVAR: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '0' }}
+        run: infra/scripts/build-com-cache.sh "$RUNNER_TEMP/buildkit" -f docker-compose.yml --profile backup
+
+      - name: Cache das camadas do build (gravação, só no push da main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ github.sha }}
 
       - name: Subir a base de produção e esperar healthy (< 5 min)
         run: docker compose -f docker-compose.yml -f docker-compose.smoke.yml -f docker-compose.ci-prod.yml up -d --wait --wait-timeout 300
