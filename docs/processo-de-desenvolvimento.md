@@ -29,6 +29,12 @@ Um revisor só é chamado quando já existe um **PR aberto** do assunto. Rascunh
 - O checkout compartilhado **não troca de branch**: outros agentes podem ter commits locais ou arquivos não rastreados nele.
 - O projeto roda em mais de uma máquina; só o GitHub é comum. Antes de confiar no estado local, rode `git fetch` e confira os PRs abertos.
 
+### Onde os agentes rodam
+
+Antes, os agentes rodavam numa VPS, coordenados pelo Maestri. A VPS foi desligada em 2026-12-31: os agentes passaram a rodar no app **Orca**, no PC do dono do produto, e conversam por `orca orchestration` (comandos no [`CLAUDE.md`](../CLAUDE.md)). Os worktrees fixos ficam em `~/orca/workspaces/webradio/<agente>`; o Lore, o Guardian e o Sentinel usam o checkout principal (`~/Projects/webradio`). A memória do projeto fica no ai-memory (projeto `arthur044-webradio`), e o guia local de cada sessão, fora do git, em `~/Projects/webradio-orca/LEIA-ME.md`.
+
+O PC é compartilhado por todos os agentes (4 núcleos, 15 GB de RAM). Por isso só roda **um job pesado de Docker por vez** (SQL Server, compose, smoke), com a trava `flock ~/Projects/webradio-orca/docker.lock <comando>`. Suítes grandes vão para o CI do GitHub, que continua sendo o gate do merge.
+
 ### Limpeza ao terminar
 
 Ao concluir um desenvolvimento, cada agente apaga o que criou no caminho: worktrees temporários, logs, clones, contêineres e volumes de teste. Apague só o que é seu, e olhe o conteúdo antes (um arquivo temporário pode ser a única cópia de uma nota). Branches já mergeadas são apagadas do remoto.
@@ -39,7 +45,7 @@ Ao concluir um desenvolvimento, cada agente apaga o que criou no caminho: worktr
 
 ```bash
 git fetch origin
-git worktree add ../webradio-<seu-agente> -b <seu-agente>/<assunto> origin/main
+git worktree add <seu-worktree> -b <seu-agente>/<assunto> origin/main   # ou, no worktree fixo: git switch -c <seu-agente>/<assunto> origin/main
 ```
 
 Exemplo:
