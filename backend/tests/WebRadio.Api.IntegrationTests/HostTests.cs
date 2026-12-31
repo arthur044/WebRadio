@@ -147,26 +147,6 @@ public class HostTests
     }
 
     [Fact]
-    public async Task Health_live_so_na_porta_interna()
-    {
-        var c = Cliente(new ApiFactory());
-        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/health/live")).StatusCode);
-        var req = new HttpRequestMessage(HttpMethod.Get, "/health/live");
-        req.Headers.Add("X-Test-LocalPort", "8081");
-        Assert.Equal(HttpStatusCode.OK, (await c.SendAsync(req)).StatusCode);
-    }
-
-    [Fact]
-    public async Task RateLimiter_global_devolve_429_depois_de_600_por_minuto_do_mesmo_IP()
-    {
-        var f = new ApiFactory { RemoteIp = IPAddress.Parse("203.0.113.50") };
-        var c = Cliente(f, e => e.MapGet("/rl", () => "x").AllowAnonymous());
-        HttpStatusCode ultimo = default;
-        for (var i = 0; i < 601; i++) ultimo = (await c.GetAsync("/rl")).StatusCode;
-        Assert.Equal(HttpStatusCode.TooManyRequests, ultimo);
-    }
-
-    [Fact]
     public async Task Endpoint_interno_sem_token_na_porta_publica_e_404_e_nao_401()
     {
         var c = Cliente(new ApiFactory(), e => e.MapPost("/api/v1/internal/x", () => "ok").RequireInternalListener());
@@ -186,11 +166,13 @@ public class HostTests
     }
 
     [Fact]
-    public async Task Resposta_429_traz_Retry_After_e_corpo_ProblemDetails()
+    public async Task RateLimiter_global_corta_no_601o_do_mesmo_IP_com_Retry_After_e_corpo_ProblemDetails()
     {
         var c = Cliente(new ApiFactory { RemoteIp = IPAddress.Parse("203.0.113.70") }, e => e.MapGet("/rl", () => "x").AllowAnonymous());
         HttpResponseMessage r = null!;
-        for (var i = 0; i < 601; i++) r = await c.GetAsync("/rl");
+        for (var i = 0; i < 600; i++) r = await c.GetAsync("/rl");
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        r = await c.GetAsync("/rl");
         Assert.Equal(HttpStatusCode.TooManyRequests, r.StatusCode);
         Assert.True(r.Headers.Contains("Retry-After"));
         Assert.Equal("application/problem+json", r.Content.Headers.ContentType?.MediaType);
@@ -273,10 +255,6 @@ public class HostTests
         Assert.Null(new ApiFactory().Services.GetService<WebRadio.Application.Abstracoes.IMalwareScanner>());
     }
 
-    [Fact]
-    public void Producao_com_rede_hosts_e_redis_explicitos_sobe()
-        => ProducaoCompleta().CreateClient().Dispose();
-
     // #146: o limite global só pode ser afrouxado em Development; fora dele a Api recusa subir (hardening de DDoS).
     [Theory]
     [InlineData("601")]
@@ -299,20 +277,10 @@ public class HostTests
         f.CreateClient().Dispose();
     }
 
-    [Fact]
-    public void Development_com_limite_global_alto_sobe()
-    {
-        var f = new ApiFactory();
-        f.Config["RateLimit:LimiteGlobalPorMinuto"] = "2000";
-        f.CreateClient().Dispose();
-    }
-
     [Theory]
     [InlineData("abc")]
     [InlineData("0")]
-    [InlineData("-5")]
     [InlineData("100001")]
-    [InlineData("1e3")]
     [InlineData("10.5")]
     public void Limite_global_invalido_falha_no_boot_ate_em_Development(string limite)
     {

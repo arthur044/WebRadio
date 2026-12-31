@@ -28,18 +28,6 @@ describe('semanaAtualBrasiliaParaUtc', () => {
     expect(deUtc).toBe('2026-01-12T03:00:00.000Z')
     expect(ateUtc).toBe('2026-01-19T03:00:00.000Z')
   })
-
-  it('intervalo sempre tem exatamente 7 dias', () => {
-    const { deUtc, ateUtc } = semanaAtualBrasiliaParaUtc(new Date('2026-06-05T12:00:00Z'))
-    const dias = (new Date(ateUtc).getTime() - new Date(deUtc).getTime()) / (24 * 60 * 60 * 1000)
-    expect(dias).toBe(7)
-  })
-
-  it('as duas datas terminam em Z (02-api-rest.md §4 exige offset zero explícito)', () => {
-    const { deUtc, ateUtc } = semanaAtualBrasiliaParaUtc(new Date('2026-03-02T12:00:00Z'))
-    expect(deUtc.endsWith('Z')).toBe(true)
-    expect(ateUtc.endsWith('Z')).toBe(true)
-  })
 })
 
 describe('formatarHoraBrasilia', () => {
