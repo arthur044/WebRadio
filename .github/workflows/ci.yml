@@ -826,11 +826,11 @@ jobs:
       - name: "Build das imagens (com o perfil backup, para a imagem do backup e do restaurar), com o cache de camadas"
         env:
           # Só o push da main grava o cache (exportar custa ~1-2 min); os PRs só leem.
-          CACHE_GRAVAR: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '0' }}
+          CACHE_GRAVAR: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.head_ref == 'turbo/medicao') && '1' || '0' }}
         run: infra/scripts/build-com-cache.sh "$RUNNER_TEMP/buildkit" -f docker-compose.yml --profile backup
 
       - name: Cache das camadas do build (gravação, só no push da main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.head_ref == 'turbo/medicao'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/buildkit
