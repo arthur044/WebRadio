@@ -228,37 +228,54 @@ jobs:
         if: always()
         run: docker rm -f mssql-teste redis-teste minio-teste >/dev/null 2>&1 || true
 
-  # B3-01: os dois teste.sh de infraestrutura (hardening do Icecast e playout do Liquidsoap) não rodavam em nenhum job.
-  # O do Liquidsoap usa a imagem webradio-icecast:teste que o do Icecast constrói: a ordem importa.
+  # B3-01: os teste.sh de infraestrutura (hardening do Icecast, playout do Liquidsoap, harbor-borda, sanitizer e minio-init).
+  # CI Win: um job por teste.sh, em paralelo (antes eram passos em série num só job, ~12 min). Cada script constrói as imagens
+  # de que precisa (o do Liquidsoap constrói também a do Icecast), então nenhum depende de outro. O do Liquidsoap, o mais
+  # longo (~8 min), roda em duas metades (LIQUIDSOAP_PARTE): playout e ao vivo. O nome do job fica no check do PR.
   infra-testes:
-    name: Infra (teste.sh do Icecast, do Liquidsoap e do harbor-borda)
+    name: Infra (${{ matrix.nome }})
     runs-on: ubuntu-latest
     if: github.event_name != 'schedule'
     needs: seguranca
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      # Um teste quebrado não cancela os outros: cada um dá o seu resultado na mesma rodada.
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Liquidsoap, ao vivo
+            script: infra/liquidsoap/teste.sh
+            parte: ao-vivo
+          - nome: Liquidsoap, playout
+            script: infra/liquidsoap/teste.sh
+            parte: playout
+          - nome: sanitizer
+            script: infra/sanitizer/teste.sh
+          - nome: harbor-borda
+            script: infra/harbor-borda/teste.sh
+          - nome: Icecast e minio-init
+            script: infra/icecast/teste.sh
+            # minio-init com um mc de mentira (sem Docker): segredo iniciado em '-' recusado sem imprimir o valor, saída do mc fora do log, `--` antes dos argumentos.
+            depois: infra/minio/teste.sh
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: infra/icecast/teste.sh
-        run: infra/icecast/teste.sh
+      - name: ${{ matrix.script }}
+        env:
+          LIQUIDSOAP_PARTE: ${{ matrix.parte }}
+          SCRIPT: ${{ matrix.script }}
+        run: '"${SCRIPT}"'
 
-      - name: infra/liquidsoap/teste.sh
-        run: infra/liquidsoap/teste.sh
-
-      - name: infra/harbor-borda/teste.sh
-        run: infra/harbor-borda/teste.sh
-
-      - name: infra/sanitizer/teste.sh
-        run: infra/sanitizer/teste.sh
-
-      # minio-init com um mc de mentira (sem Docker): segredo iniciado em '-' recusado sem imprimir o valor, saída do mc fora do log, `--` antes dos argumentos.
-      - name: infra/minio/teste.sh
-        run: infra/minio/teste.sh
+      - name: ${{ matrix.depois }}
+        if: matrix.depois != ''
+        env:
+          SCRIPT: ${{ matrix.depois }}
+        run: '"${SCRIPT}"'
 
   # F17: o 03-schema-sqlserver.sql (contrato, ADR D14) e as migrations do EF precisam gerar o MESMO schema. Dois bancos
   # descartáveis no SQL Server do próprio job; o resultado (catálogo e diff) vai para o resumo do job, para o Atlas.
