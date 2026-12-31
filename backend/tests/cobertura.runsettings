@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Cobertura do CI (item 6 da Definição de Pronto): só Domain e Application são medidos (verificar-cobertura.py). Sem o
+  Include, o coverlet instrumenta também Api e Infrastructure em cada projeto de teste, e cada requisição dos testes da Api
+  paga a contagem de linhas dessas camadas sem que o número seja usado. Ligado a todos os projetos de teste pelo
+  RunSettingsFilePath do Directory.Build.props; vale também para quem roda dotnet test com coleta localmente.
+-->
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat code coverage">
+        <Configuration>
+          <Include>[WebRadio.Domain]*,[WebRadio.Application]*</Include>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

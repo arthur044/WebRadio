@@ -11,6 +11,8 @@ namespace WebRadio.Api.IntegrationTests;
 [Collection(ColecaoDeLogs.Nome)] // sozinha: a contagem é do processo inteiro e outras classes abrem hosts em paralelo
 public sealed class InotifyTests
 {
+    private const int Hosts = 10;
+
     private static int InstanciasDeInotify()
         => Directory.EnumerateFileSystemEntries("/proc/self/fd")
             .Count(fd => new FileInfo(fd).LinkTarget?.Contains("inotify", StringComparison.Ordinal) == true);
@@ -24,15 +26,17 @@ public sealed class InotifyTests
         var fabricas = new List<ApiFactory>();
         try
         {
-            for (var i = 0; i < 40; i++)
+            // 10 hosts bastam: com o reload ligado cada host abre ao menos um watcher (+10, acima da folga de 5). Eram 40, e esta
+            // classe roda sozinha (coleção sem paralelismo), então cada host a mais era tempo de parede do job inteiro.
+            for (var i = 0; i < Hosts; i++)
             {
                 var f = new ApiFactory();
                 fabricas.Add(f);
                 _ = f.CreateClient(); // sobe o host: é aqui que o JsonConfigurationSource cria o watcher
             }
 
-            // Com o reload ligado seriam ~40 a mais (e o limite do runner é 128).
-            Assert.True(InstanciasDeInotify() - antes < 5, $"inotify subiu de {antes} para {InstanciasDeInotify()} com 40 hosts");
+            // Com o reload ligado seriam ~Hosts a mais (e o limite do runner é 128).
+            Assert.True(InstanciasDeInotify() - antes < 5, $"inotify subiu de {antes} para {InstanciasDeInotify()} com {Hosts} hosts");
         }
         finally
         {

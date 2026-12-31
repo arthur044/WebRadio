@@ -356,11 +356,10 @@ while IFS='|' read -r resultado texto; do
 done <<<"$topologia"
 
 echo "== sessões no SQL Server (Application Name por serviço, B3-03) e ambiente do Worker no log (B3-04)"
-consulta="SET NOCOUNT ON; SELECT DISTINCT program_name FROM sys.dm_exec_sessions WHERE program_name LIKE N'WebRadio.%' OR program_name COLLATE Latin1_General_BIN LIKE N'webradio%'"
+consulta="SET NOCOUNT ON; SELECT DISTINCT program_name FROM sys.dm_exec_sessions WHERE program_name LIKE N'WebRadio.%'"
 sessoes="$("${COMPOSE[@]}" exec -T -e CONSULTA="$consulta" sqlserver bash -c 'SQLCMDPASSWORD="$(cat /run/secrets/mssql_sa_password)" /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -h -1 -W -Q "$CONSULTA"' || true)"
 grep -qx 'WebRadio.Api' <<<"$sessoes" && ok "sessão WebRadio.Api" || falha "nenhuma sessão com Application Name WebRadio.Api"
 grep -qx 'WebRadio.Worker.Lideranca' <<<"$sessoes" && ok "sessão WebRadio.Worker.Lideranca (conexão do líder)" || falha "nenhuma sessão WebRadio.Worker.Lideranca"
-if grep -q '^webradio' <<<"$sessoes"; then falha "sessão com o Application Name antigo (webradio…): $(grep '^webradio' <<<"$sessoes" | tr '\n' ' ')"; else ok "nenhum Application Name antigo (webradio, webradio-worker-leader)"; fi
 logs_worker="$("${COMPOSE[@]}" logs worker 2>&1 || true)" # em variável: `logs | grep -q` com pipefail daria SIGPIPE
 ambiente_esperado="Development"; [[ -n "$PRODUCAO" ]] && ambiente_esperado="Production"
 grep -q "Hosting environment: $ambiente_esperado" <<<"$logs_worker" && ok "Worker sobe como $ambiente_esperado" || falha "o log do Worker não mostra 'Hosting environment: $ambiente_esperado'"

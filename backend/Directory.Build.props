@@ -30,6 +30,8 @@
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) Or $(MSBuildProjectName.EndsWith('.IntegrationTests'))">
     <IsPackable>false</IsPackable>
     <NoWarn>$(NoWarn);CA1707;CA2007</NoWarn>
+    <!-- Cobertura só de Domain e Application (o que o CI mede): ver tests/cobertura.runsettings. -->
+    <RunSettingsFilePath>$(MSBuildThisFileDirectory)tests/cobertura.runsettings</RunSettingsFilePath>
   </PropertyGroup>
 
 </Project>
