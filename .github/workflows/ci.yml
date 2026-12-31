@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   # Semanal (segunda, 06:17 UTC), SÓ para o job `vulnerabilidades` (e o `seguranca`, de que ele depende): CVE nova aparece sem
-  # esperar um commit. Roda na main (agendamento só vale no branch padrão); os demais jobs não rodam no cron.
+  # esperar um commit. Roda na main (agendamento só vale no branch padrão); os demais jobs não rodam no cron (o `mudancas` roda, é instantâneo).
   schedule:
     - cron: "17 6 * * 1"
 
@@ -34,7 +34,7 @@ env:
   TRIVY_VERSION: "0.75.0"
   TRIVY_SHA256: "c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f"
   # Imagem do SQL Server dos testes (backend-sql e ddl-check): a mesma, por digest, do docker-compose.yml.
-  MSSQL_IMAGEM: "mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f"
+  MSSQL_IMAGEM: "mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff"
 
 jobs:
   seguranca:
@@ -75,11 +75,51 @@ jobs:
       - name: Paridade dos segredos (gerar-segredos.sh × .ps1 × compose, B3-10)
         run: infra/scripts/verificar-paridade-segredos.sh
 
+  # CI Win: PR que só muda Markdown (*.md, em qualquer pasta) não roda os jobs de build e teste; o gitleaks roda sempre. Lista FECHADA: basta
+  # um arquivo que não seja .md para tudo rodar (docs/specs/03-schema-sqlserver.sql, por exemplo, é lido pelo ddl-check e pelos testes de backup).
+  # Nenhum build, teste ou script lê .md (só comentários os citam). Na main (push) e no cron nada é pulado. Job pulado conta como sucesso no
+  # check obrigatório. Falha ABERTA: os jobs só pulam com codigo=false explícito; se este job quebrar, a saída vem vazia e tudo roda (por isso o
+  # `!cancelled()` e o `needs.seguranca.result` nos `if:` dos jobs: sem eles, a falha daqui os pularia).
+  mudancas:
+    name: Mudanças (só documentação?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      codigo: ${{ steps.filtro.outputs.codigo }}
+    steps:
+      - name: Checkout (o merge do PR e a main dele, para o diff)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Só arquivos .md?
+        id: filtro
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # Fora de PR (push na main, cron): roda tudo.
+          if [ "${EVENTO}" != "pull_request" ]; then echo "codigo=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # O checkout de PR é o merge commit: HEAD^1 é a main de agora, então o diff é exatamente o que o PR traz. Falha de git = roda tudo.
+          # --no-renames: um rename lista os DOIS caminhos (senão x.sql -> x.md apareceria só como x.md e pularia tudo). quotePath=false: acento sai
+          # como está (com aspas o caminho não terminaria em .md e rodaria tudo, o que é seguro, mas pularia à toa).
+          if ! arquivos="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD)"; then echo "codigo=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          fora="$(grep -vE '\.md$' <<<"${arquivos}" || true)"
+          if [ -z "${arquivos}" ] || [ -n "${fora}" ]; then
+            echo "codigo=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "codigo=false" >> "$GITHUB_OUTPUT"
+            echo "PR só de documentação: os jobs de build e teste são pulados." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   backend-unit:
     name: Backend (unit + arquitetura)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -124,8 +164,8 @@ jobs:
   backend-sql:
     name: Backend (SQL Server real)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -232,45 +272,62 @@ jobs:
         if: always()
         run: docker rm -f mssql-teste redis-teste minio-teste >/dev/null 2>&1 || true
 
-  # B3-01: os dois teste.sh de infraestrutura (hardening do Icecast e playout do Liquidsoap) não rodavam em nenhum job.
-  # O do Liquidsoap usa a imagem webradio-icecast:teste que o do Icecast constrói: a ordem importa.
+  # B3-01: os teste.sh de infraestrutura (hardening do Icecast, playout do Liquidsoap, harbor-borda, sanitizer e minio-init).
+  # CI Win: um job por teste.sh, em paralelo (antes eram passos em série num só job, ~12 min). Cada script constrói as imagens
+  # de que precisa (o do Liquidsoap constrói também a do Icecast), então nenhum depende de outro. O do Liquidsoap, o mais
+  # longo (~8 min), roda em duas metades (LIQUIDSOAP_PARTE): playout e ao vivo. O nome do job fica no check do PR.
   infra-testes:
-    name: Infra (teste.sh do Icecast, do Liquidsoap e do harbor-borda)
+    name: Infra (${{ matrix.nome }})
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      # Um teste quebrado não cancela os outros: cada um dá o seu resultado na mesma rodada.
+      fail-fast: false
+      matrix:
+        include:
+          - nome: Liquidsoap, ao vivo
+            script: infra/liquidsoap/teste.sh
+            parte: ao-vivo
+          - nome: Liquidsoap, playout
+            script: infra/liquidsoap/teste.sh
+            parte: playout
+          - nome: sanitizer
+            script: infra/sanitizer/teste.sh
+          - nome: harbor-borda
+            script: infra/harbor-borda/teste.sh
+          - nome: Icecast e minio-init
+            script: infra/icecast/teste.sh
+            # minio-init com um mc de mentira (sem Docker): segredo iniciado em '-' recusado sem imprimir o valor, saída do mc fora do log, `--` antes dos argumentos.
+            depois: infra/minio/teste.sh
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: infra/icecast/teste.sh
-        run: infra/icecast/teste.sh
+      - name: ${{ matrix.script }}
+        env:
+          LIQUIDSOAP_PARTE: ${{ matrix.parte }}
+          SCRIPT: ${{ matrix.script }}
+        run: '"${SCRIPT}"'
 
-      - name: infra/liquidsoap/teste.sh
-        run: infra/liquidsoap/teste.sh
-
-      - name: infra/harbor-borda/teste.sh
-        run: infra/harbor-borda/teste.sh
-
-      - name: infra/sanitizer/teste.sh
-        run: infra/sanitizer/teste.sh
-
-      # minio-init com um mc de mentira (sem Docker): segredo iniciado em '-' recusado sem imprimir o valor, saída do mc fora do log, `--` antes dos argumentos.
-      - name: infra/minio/teste.sh
-        run: infra/minio/teste.sh
+      - name: ${{ matrix.depois }}
+        if: matrix.depois != ''
+        env:
+          SCRIPT: ${{ matrix.depois }}
+        run: '"${SCRIPT}"'
 
   # F17: o 03-schema-sqlserver.sql (contrato, ADR D14) e as migrations do EF precisam gerar o MESMO schema. Dois bancos
   # descartáveis no SQL Server do próprio job; o resultado (catálogo e diff) vai para o resumo do job, para o Atlas.
   ddl-check:
     name: DDL (03 × migrations do EF)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -328,8 +385,8 @@ jobs:
   frontend:
     name: Frontend (lint, testes e build)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -353,7 +410,9 @@ jobs:
   vulnerabilidades:
     name: Vulnerabilidades (NuGet, npm e trivy)
     runs-on: ubuntu-latest
-    needs: seguranca
+    # Roda também no cron (mudancas devolve codigo=true fora de PR); só o PR de documentação pula.
+    if: ${{ !cancelled() && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 40
     permissions:
       contents: read
@@ -428,7 +487,7 @@ jobs:
         run: |
           set -euo pipefail
           falhas=0
-          for imagem in webradio-api:local webradio-worker:local webradio-migrator:local webradio-web:local webradio-icecast:local webradio-liquidsoap:local webradio-harbor-borda:local webradio-sanitizer:local webradio-minio-init:local webradio-backup:local; do
+          for imagem in webradio-api:local webradio-worker:local webradio-migrator:local webradio-web:local webradio-icecast:local webradio-liquidsoap:local webradio-harbor-borda:local webradio-sanitizer:local webradio-minio-init:local webradio-backup:local webradio-edge:local; do
             echo "== ${imagem}"
             trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "${imagem}" || falhas=$((falhas + 1))
           done
@@ -445,18 +504,8 @@ jobs:
           # (nginx, a única imagem publicada para fora) também é imagem própria agora e está no passo estrito acima.
           # E4-F06: o passo bloqueia POR PADRÃO (hoje sqlserver, redis, minio e clamav/clamav); só as imagens listadas aqui são informativas (o alpine do minio-init, 0 CRITICAL).
           informativas="alpine"
-          # E5-F02 (Sentinel, MÉDIO no #168): o Caddy é o ÚNICO contêiner exposto à internet, então HIGH corrigível também QUEBRA o job para ele (como o harbor-borda, que é imagem própria).
-          # Exceção NOMINAL, aceita em 2026-11-23: CVE-2026-78661 (golang.org/x/net/html 0.60.0, DoS por texto quadrático no PARSER de HTML; corrigido em 0.62.0, sem imagem do Caddy que o traga:
-          # a 2.11.9-alpine é a mais nova). Não é alcançável aqui: o Caddyfile só usa reverse_proxy, header, log e tls; nenhum módulo que lê HTML de terceiros (templates, file_server browse) está ligado,
-          # e o reverse_proxy não interpreta o corpo do upstream. A exceção TEM PRAZO (aceito_ate): passada a data, ela deixa de valer e o passo quebra (o cron semanal acusa), até alguém trocar o
-          # digest por uma imagem com x/net >= 0.62.0 ou renovar o prazo com nova justificativa (o Dependabot NÃO acompanha imagem de compose: a troca é manual; o E5-S01 a confere).
-          bloqueia_alto="caddy"
-          aceitos_caddy="CVE-2026-78661"
-          aceito_ate="2026-12-23"
-          if [ "$(date -u +%F)" \> "${aceito_ate}" ]; then
-            echo "::warning::A exceção ${aceitos_caddy} do caddy venceu em ${aceito_ate}: ela deixa de valer neste passo."
-            aceitos_caddy=""
-          fi
+          # E5-F02 (Sentinel, MÉDIO no #168): o Caddy é o ÚNICO contêiner exposto à internet e por isso HIGH corrigível também quebra o job para ele. Desde 2026-12-31 (#220) o edge
+          # é imagem própria (infra/edge/Dockerfile, caddy compilado com Go 1.27.5 e x/net 0.64.0) e está no passo estrito acima; a exceção do CVE-2026-78661 deixou de existir.
           {
             echo "### Imagens de terceiros do compose (com correção disponível)"
             echo "| Imagem | HIGH | CRITICAL | CRITICAL quebra o job |"
@@ -467,9 +516,8 @@ jobs:
           for imagem in $(grep -hoE 'image: [^ ]+@sha256:[0-9a-f]+' docker-compose.yml | awk '{print $2}' | sort -u); do
             nome="${imagem%%@*}"
             nome="${nome%%:*}"
-            ignorar=""; [ "${nome}" = "caddy" ] && ignorar="${aceitos_caddy}"
             contagem="$(trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --format json "${imagem}" 2>/dev/null \
-              | IGNORAR="${ignorar}" python3 -c "import json,os,sys; d=json.load(sys.stdin); ign=set(filter(None, os.environ.get('IGNORAR','').split(','))); v=[x for r in d.get('Results',[]) for x in (r.get('Vulnerabilities') or []) if x['VulnerabilityID'] not in ign]; print(sum(x['Severity']=='HIGH' for x in v), sum(x['Severity']=='CRITICAL' for x in v))" || echo "? ?")"
+              | python3 -c "import json,os,sys; d=json.load(sys.stdin); ign=set(filter(None, os.environ.get('IGNORAR','').split(','))); v=[x for r in d.get('Results',[]) for x in (r.get('Vulnerabilities') or []) if x['VulnerabilityID'] not in ign]; print(sum(x['Severity']=='HIGH' for x in v), sum(x['Severity']=='CRITICAL' for x in v))" || echo "? ?")"
             read -r altas criticas <<<"${contagem}"
             case " ${informativas} " in *" ${nome} "*) bloqueia="não" ;; *) bloqueia="sim" ;; esac
             echo "| \`${nome}\` | ${altas} | ${criticas} | ${bloqueia} |" >> "$GITHUB_STEP_SUMMARY"
@@ -482,12 +530,6 @@ jobs:
             if [ "${altas}" != "0" ] || [ "${criticas}" != "0" ]; then
               echo "::warning::${nome}: ${altas} HIGH, ${criticas} CRITICAL com correção disponível (imagem de terceiros, sem build aqui)."
             fi
-            case " ${bloqueia_alto} " in *" ${nome} "*)
-              if [ "${altas}" != "0" ]; then
-                echo "::error::${nome}: ${altas} HIGH com correção disponível (imagem exposta à internet: HIGH também quebra; exceção só para ${ignorar:-nenhuma}). Troque o digest no docker-compose.yml."
-                quebradas=$((quebradas + 1))
-              fi ;;
-            esac
             if [ "${bloqueia}" = "sim" ] && [ "${criticas}" != "0" ]; then
               echo "::error::${nome}: ${criticas} CRITICAL com correção disponível. Troque o digest no docker-compose.yml."
               quebradas=$((quebradas + 1))
@@ -503,11 +545,13 @@ jobs:
             exit 1
           fi
 
+  # CI Win: o smoke da mídia (Épico 4, ~7 min com as esperas de ciclo do Worker e do playout) roda no job compose-midia, com um stack
+  # próprio, e o E2E no preview (que não usa o stack) no job e2e-preview; os três rodam em paralelo.
   compose-smoke:
     name: Compose (smoke da Definição de Pronto)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -577,15 +621,9 @@ jobs:
       # rede com subnet, conectada ao web) e o X-Forwarded-For forjado ainda barrado; com o Redis parado o throttle cai para o SQL, o
       # health fica Degraded e o 2º pedido do mesmo dispositivo segue 429. O trap do script apaga wr:throttle:pedido:* e religa o Redis,
       # para o E2E logo abaixo não herdar o limite por IP. Roda antes do E2E de propósito.
+      # O smoke da mídia (Épico 4) saiu daqui: job compose-midia.
       - name: Smoke dos pedidos (DoD 2 e 3 do Épico 3)
         run: infra/scripts/smoke-pedidos.sh
-
-      # Épico 4, DoD 1 (upload), 3 (S-C01), 4 (antivírus) e 7 (limites do S-M06), E4-F10: sobe o clamd REAL só com a assinatura de teste (docker-compose.smoke.yml, sem
-      # baixar a base do freshclam) e recria o Worker com ele; envia pelo nginx com a POST policy como o browser; para o clamd por 4 ciclos e confere a quota configurada.
-      # Roda antes do E2E: o trap religa o clamd.
-      - name: Smoke da mídia (DoD 1, 3, 4 e 7 do Épico 4)
-        timeout-minutes: 20
-        run: infra/scripts/smoke-midia.sh
 
       # DoD 2: o player toca o /stream/radio.mp3 real (Liquidsoap -> Icecast -> nginx) sem pausar ao navegar entre Mural, Grade e
       # Pedir Música. E2-P01/P02 (DoD 1 do Épico 2): com o Worker de verdade, o selo Ao Vivo aparece e some na grade sem recarregar,
@@ -611,19 +649,6 @@ jobs:
           export E2E_ADMIN_EMAIL E2E_ADMIN_SENHA E2E_ADMIN_SENHA_NOVA E2E_LOCUTOR_SENHA
           npx playwright test --reporter=list
 
-      # S-M10 (refresh entre abas): usa a fixture refresh-probe e mocks de rota, que só existem no build e2e (a imagem de produção
-      # não os tem, Guardian H2), então roda no vite preview do build e2e e não contra o :8080.
-      # Pedir Música e Mural (Épico 3) também usam rotas mockadas (a API é simulada, inclusive o 429 com Retry-After), então rodam aqui.
-      - name: E2E no preview (build e2e) - refresh entre abas (S-M10), Pedir Música e Mural
-        working-directory: frontend
-        env:
-          CI: "true"
-          E2E_CHANNEL: chrome
-        run: |
-          set -euo pipefail
-          npm run build:e2e
-          npx playwright test e2e/refresh-cross-tab.spec.ts e2e/pedir-musica.spec.ts e2e/mural.spec.ts --reporter=list
-
       - name: Estado e logs em caso de falha
         if: failure()
         run: |
@@ -641,14 +666,100 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.dev.yml down -v
 
+  # CI Win: o smoke da mídia num stack só dele, em paralelo ao compose-smoke. Com SMOKE_MIDIA_SOZINHO=1 o próprio script faz a troca de senha
+  # pendente do Admin semeado (antes feita pelo smoke do ao vivo) e pula as esperas da janela do limite por IP (que só protegiam o E2E seguinte).
+  compose-midia:
+    name: Compose (smoke da mídia, Épico 4)
+    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Segredos gerados NO runner (nenhum segredo cadastrado no GitHub)
+        run: infra/scripts/gerar-segredos.sh dev
+
+      - name: Build das imagens
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
+
+      - name: Subir e esperar healthy, com o seed de dev ligado
+        env:
+          SEED_DEV_DATA: "true"
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait --wait-timeout 180
+
+      - name: Senha nova do Admin (mascarada)
+        run: |
+          set -euo pipefail
+          # Sem '-' no início: o valor vira argumento de CLI em outros passos e viraria flag.
+          nova="$(openssl rand -base64 24 | tr '+/' '-_')"
+          while [ "${nova#-}" != "$nova" ]; do nova="$(openssl rand -base64 24 | tr '+/' '-_')"; done
+          echo "::add-mask::${nova}"
+          echo "E2E_ADMIN_SENHA_NOVA=${nova}" >> "$GITHUB_ENV"
+
+      # Épico 4, DoD 1 (upload), 3 (S-C01), 4 (antivírus) e 7 (limites do S-M06), E4-F10: sobe o clamd REAL só com a assinatura de teste (docker-compose.smoke.yml, sem
+      # baixar a base do freshclam) e recria o Worker com ele; envia pelo nginx com a POST policy como o browser; para o clamd por 4 ciclos e confere a quota configurada.
+      - name: Smoke da mídia (DoD 1, 3, 4 e 7 do Épico 4)
+        timeout-minutes: 20
+        env:
+          SMOKE_MIDIA_SOZINHO: "1"
+        run: infra/scripts/smoke-midia.sh
+
+      - name: Estado e logs em caso de falha
+        if: failure()
+        run: |
+          f=(-f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml)
+          docker compose "${f[@]}" ps -a
+          docker compose "${f[@]}" ps -aq | xargs -r docker inspect -f '{{.Name}} exit={{.State.ExitCode}} OOMKilled={{.State.OOMKilled}}'
+          docker compose "${f[@]}" logs --no-color --tail 80
+
+      - name: Derrubar
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml down -v
+
+  # CI Win: o E2E no preview do build e2e não usa o stack (as rotas são mockadas), então não espera o build das imagens nem os smokes.
+  e2e-preview:
+    name: Frontend (E2E no preview do build e2e)
+    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # S-M10 (refresh entre abas): usa a fixture refresh-probe e mocks de rota, que só existem no build e2e (a imagem de produção
+      # não os tem, Guardian H2), então roda no vite preview do build e2e e não contra o :8080.
+      # Pedir Música e Mural (Épico 3) também usam rotas mockadas (a API é simulada, inclusive o 429 com Retry-After), então rodam aqui.
+      - name: E2E no preview (build e2e) - refresh entre abas (S-M10), Pedir Música e Mural
+        working-directory: frontend
+        env:
+          CI: "true"
+          E2E_CHANNEL: chrome
+        run: |
+          set -euo pipefail
+          node --version
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run build:e2e
+          npx playwright test e2e/refresh-cross-tab.spec.ts e2e/pedir-musica.spec.ts e2e/mural.spec.ts --reporter=list
+
   # E5-F05: a base de PRODUÇÃO (docker-compose.yml, sem o dev.yml) de pé atrás do Caddy, com o certificado de uma CA interna (`tls internal`, nunca o Let's Encrypt).
   # Confere por https:// o que o job `compose-smoke` (que é do dev, em http://localhost:8080) não alcança: só 80/443 publicadas e nada em IPv6, o IP real do
   # cliente atrás do Caddy (DoD 3 do Épico 5, com um X-Forwarded-For forjado), HSTS, e login, refresh e logout por https (a checagem de Origin).
   compose-producao:
     name: Compose de produção (Caddy com tls internal, E5-F05)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -776,8 +887,8 @@ jobs:
   backup-restauracao:
     name: Backup e restauração (restic, MinIO e SQL Server reais)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 40
     permissions:
       contents: read
