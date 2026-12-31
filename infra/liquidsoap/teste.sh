@@ -12,6 +12,9 @@
 #      do source client não vai ao ar; o stream de saída não cai em nenhum desses casos;
 #   5. derrubar a API não derruba o stream; nenhum segredo aparece no log.
 # Uso (na raiz do repositório):  infra/liquidsoap/teste.sh
+# LIQUIDSOAP_PARTE=playout|ao-vivo roda só uma metade (o CI roda as duas em jobs paralelos); sem a variável roda tudo.
+#   playout: S-C02, silêncio de produção, rotação local, URL recusada, faixa e rotação da API, metadado_seguro.
+#   ao-vivo: sobe o Icecast e o radio.liq (ROTACAO_LOCAL=1) e roda só o bloco do harbor (itens 4 e 5).
 # =============================================================================
 set -euo pipefail
 export LC_ALL=C
@@ -21,6 +24,9 @@ ICECAST="webradio-icecast:teste"
 P="wr-liq-teste-$$"
 TMP="$(mktemp -d)"
 FALHAS=0
+PARTE="${LIQUIDSOAP_PARTE:-tudo}"
+case "$PARTE" in tudo|playout|ao-vivo) ;; *) echo "LIQUIDSOAP_PARTE inválida: $PARTE (use playout, ao-vivo ou deixe vazia)" >&2; exit 2 ;; esac
+roda() { [[ "$PARTE" == tudo || "$PARTE" == "$1" ]]; }
 ENDURECIDO=(--read-only --cap-drop ALL --security-opt no-new-privileges:true --tmpfs /tmp:uid=100,gid=101 -e TZ=UTC)
 
 limpar() {
@@ -101,6 +107,7 @@ chmod 0644 "$TMP/fonte.liq"
 echo "== imagem própria do Liquidsoap (E4-F01)"
 docker build -q -f infra/liquidsoap/Dockerfile -t "$LIQUIDSOAP" . >/dev/null
 
+if roda playout; then
 echo "== segredo ruim aborta o boot (S-C02)"
 segredo_ruim() {
   # $1 = arquivo de segredo, $2 = conteúdo ruim, $3 = trecho esperado na mensagem
@@ -115,6 +122,7 @@ segredo_ruim() {
 segredo_ruim playout_token "" "está vazio"
 segredo_ruim playout_token "__GERAR__-valor-de-exemplo-que-nao-pode-ir-ao-log" "valor de exemplo"
 segredo_ruim icecast_source_password "curta" "menos de 24"
+fi
 
 echo "== sobe o Icecast"
 docker build -q -f infra/icecast/Dockerfile -t "$ICECAST" . >/dev/null
@@ -124,6 +132,7 @@ docker run -d --name "$P-icecast" --network "$P" --network-alias icecast --read-
   -v "$TMP/segredos:/run/secrets:ro" -p 127.0.0.1::8000 "$ICECAST" >/dev/null
 BASE="http://$(docker port "$P-icecast" 8000/tcp | head -n1)"
 
+if roda playout; then
 echo "== produção (E4-D16): sem ROTACAO_LOCAL e com a API fora, silêncio com o stream no ar"
 # Sem o volume dos tons, como na base de produção. Sai antes do radio.liq principal: os dois disputariam o mount /radio.mp3.
 cat > "$TMP/volume.liq" <<'LIQ'
@@ -160,6 +169,7 @@ confere "o que sai é silêncio (nem tom de teste nem sine)" pico_e 'p < 0.001'
 confere "o radio.liq segue de pé" test "$(docker inspect -f '{{.State.Running}}' "$P-mudo")" = "true"
 docker rm -f "$P-mudo" >/dev/null
 for _ in $(seq 1 20); do toca || break; sleep 1; done # o Icecast solta o mount antes da próxima fonte
+fi
 
 echo "== sobe o radio.liq do dev/CI (ROTACAO_LOCAL=1), sem API"
 # HARBOR_TETO_SEM_RESPOSTA_S=45: o "último 200 + 15 min" (900 s) em escala de teste.
@@ -170,6 +180,7 @@ docker run -d --name "$P-radio" --network "$P" --network-alias liquidsoap "${END
 
 for _ in $(seq 1 40); do toca && break; sleep 1; done
 confere "stream toca a playlist de teste sem a API (audio/mpeg)" toca
+if roda playout; then
 sleep 8
 toca || true
 confere "com ROTACAO_LOCAL=1 há som (controle da medição de silêncio)" pico_e 'p > 0.005' # os tons de teste são baixos (~0,018)
@@ -249,6 +260,9 @@ SAIDA_META="$(docker run --rm --user 100 -v "$TMP/metadado.liq:/metadado.liq:ro"
 [[ "$(grep -c '^CASO ' <<<"$SAIDA_META")" -ge 26 ]] && ok "tabela executada (26 casos)" || falha "a tabela de metadados não rodou: $SAIDA_META"
 if grep '^CASO FALHA' <<<"$SAIDA_META"; then falha "metadado_seguro diverge do contrato"; else ok "metadado_seguro segue o contrato em todos os casos"; fi
 
+fi
+
+if roda ao-vivo; then
 echo "== ao vivo pelo harbor (E2-F08, S-A08, S-A09)"
 controle() { printf '%s' "$2" > "$TMP/controle/$1"; chmod 0644 "$TMP/controle/$1"; }
 conta_log() { docker logs "$1" 2>&1 | grep -c -F -e "$2" || true; }
@@ -489,9 +503,10 @@ TAM1="$(wc -c < "$TMP/continuo.mp3")"; sleep 5; TAM2="$(wc -c < "$TMP/continuo.m
 confere "e recebendo áudio" test "$TAM2" -gt "$TAM1"
 kill "$CONTINUO" 2>/dev/null || true
 docker rm -f "$P-fonte" >/dev/null 2>&1 || true
+fi
 
 echo "== derruba a API"
-docker rm -f "$P-api" >/dev/null
+docker rm -f "$P-api" >/dev/null 2>&1 || true
 sleep 8
 confere "stream continua sem a API" toca
 confere "o Liquidsoap segue de pé" test "$(docker inspect -f '{{.State.Running}}' "$P-radio")" = "true"
@@ -502,7 +517,9 @@ for s in playout_token icecast_source_password; do
   if grep -q -F -e "$(cat "$TMP/segredos/$s")" "$TMP/radio.log"; then VAZOU=1; fi
 done
 # O segredo de transmissão passou pelo auth (certo, errado e no campo usuário): nunca pode ter ido ao log.
-for s in "$SEC" "$OUTRO"; do
+# Na parte playout o bloco do harbor não rodou: sem segredo de transmissão, nada a procurar (grep de "" casaria com tudo).
+for s in "${SEC:-}" "${OUTRO:-}"; do
+  [[ -n "$s" ]] || continue
   if grep -q -F -e "$s" "$TMP/radio.log"; then VAZOU=1; fi
 done
 confere "nenhum segredo no log do Liquidsoap" test "$VAZOU" = "0"

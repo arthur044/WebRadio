@@ -56,7 +56,7 @@ x-dotnet-env: &dotnet-env
 services:
   # ------------------------------------------------------------------ dados
   sqlserver:
-    image: mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f # 2022-latest (2026-11-05, Ubuntu 22.04; trivy 2026-11-23: 1 HIGH, a stdlib Go dos binários da Microsoft)
+    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff # 2022-CU28-GDR1-ubuntu-22.04 (2026-12-05, Ubuntu 22.04; trivy 2026-12-31: 0 CRITICAL, 4 HIGH da glibc CVE-2026-136270 e 5 HIGH da stdlib Go dos binários da Microsoft)
     <<: *endurecido
     # O binário sqlservr tem a file capability cap_net_bind_service=ep: sem ela no conjunto limite, o exec
     # falha com EPERM (cap_drop ALL + no-new-privileges). É a ÚNICA capability devolvida.
@@ -89,7 +89,7 @@ services:
   # serve (não é root e tem cap_drop ALL). Só o chown: root com CAP_CHOWN, sem rede, só este volume, nada de DAC_OVERRIDE/FOWNER.
   # Não dá chmod depois do chown (sem CAP_FOWNER): o modo 755 de um volume novo já deixa o dono escrever.
   sql-backup-init:
-    image: mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f # a mesma do sqlserver (já baixada; traz o chown)
+    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff # a mesma do sqlserver (já baixada; traz o chown)
     <<: *one-shot
     user: "0:0"
     cap_add: [CHOWN]
@@ -102,7 +102,7 @@ services:
 
   db-init:
     # Mesma imagem do SQL Server: traz o sqlcmd 18 (-C, -I). É o ÚNICO serviço que usa a SA (D20, S-A10).
-    image: mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
     <<: *one-shot
     entrypoint: ["/bin/bash", "/init/db-init/entrypoint.sh"]
     environment:
@@ -507,10 +507,11 @@ services:
   # ------------------------------------------------------------------ borda
   # Borda HTTPS (E5-D1, E5-D9): o ÚNICO contêiner que escuta na internet (80 e 443). Termina o TLS (Let's Encrypt, renovação sozinha, certificados no volume edge-data) e repassa tudo ao nginx do
   # `web`. Portas em 0.0.0.0, explícito: no [::] o docker-proxy entrega o IP DELE ao Caddy e o IP real do ouvinte se perde (E5-D12: sem IPv6 na v1). Sem HTTP/3 (UDP 443 fechado).
-  # Imagem oficial por digest (caddy:2.11.9-alpine). Roda como root DENTRO do contêiner, mas sem nenhuma capability além de NET_BIND_SERVICE, com rootfs só leitura e escrita só nos
+  # Imagem própria (infra/edge/Dockerfile: caddy v2.11.9 compilado com Go 1.27.5 e x/net 0.64.0 desde 2026-12-31, #220; a oficial tinha 20 HIGH corrigíveis). Roda como root DENTRO do contêiner, mas sem nenhuma capability além de NET_BIND_SERVICE, com rootfs só leitura e escrita só nos
   # dois volumes (o root do contêiner é dono deles; sem DAC_OVERRIDE não escreve em mais nada). O `tls.caddy` escolhe o modo do TLS: o de produção (só Let's Encrypt) ou, no override do CI, `internal`.
   edge:
-    image: caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 # 2.11.9-alpine
+    build: { context: ., dockerfile: infra/edge/Dockerfile }
+    image: webradio-edge:local
     <<: *endurecido
     cap_add: [NET_BIND_SERVICE]
     environment:
