@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   # Semanal (segunda, 06:17 UTC), SÓ para o job `vulnerabilidades` (e o `seguranca`, de que ele depende): CVE nova aparece sem
-  # esperar um commit. Roda na main (agendamento só vale no branch padrão); os demais jobs não rodam no cron.
+  # esperar um commit. Roda na main (agendamento só vale no branch padrão); os demais jobs não rodam no cron (o `mudancas` roda, é instantâneo).
   schedule:
     - cron: "17 6 * * 1"
 
@@ -71,11 +71,49 @@ jobs:
       - name: Paridade dos segredos (gerar-segredos.sh × .ps1 × compose, B3-10)
         run: infra/scripts/verificar-paridade-segredos.sh
 
+  # CI Win: PR que só muda Markdown (*.md, em qualquer pasta) não roda os jobs de build e teste; o gitleaks roda sempre. Lista FECHADA: basta
+  # um arquivo que não seja .md para tudo rodar (docs/specs/03-schema-sqlserver.sql, por exemplo, é lido pelo ddl-check e pelos testes de backup).
+  # Nenhum build, teste ou script lê .md (só comentários os citam). Na main (push) e no cron nada é pulado. Job pulado conta como sucesso no
+  # check obrigatório. Falha ABERTA: os jobs só pulam com codigo=false explícito; se este job quebrar, a saída vem vazia e tudo roda (por isso o
+  # `!cancelled()` e o `needs.seguranca.result` nos `if:` dos jobs: sem eles, a falha daqui os pularia).
+  mudancas:
+    name: Mudanças (só documentação?)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      codigo: ${{ steps.filtro.outputs.codigo }}
+    steps:
+      - name: Checkout (o merge do PR e a main dele, para o diff)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Só arquivos .md?
+        id: filtro
+        env:
+          EVENTO: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # Fora de PR (push na main, cron): roda tudo.
+          if [ "${EVENTO}" != "pull_request" ]; then echo "codigo=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          # O checkout de PR é o merge commit: HEAD^1 é a main de agora, então o diff é exatamente o que o PR traz. Falha de git = roda tudo.
+          if ! arquivos="$(git diff --name-only HEAD^1 HEAD)"; then echo "codigo=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          fora="$(grep -vE '\.md$' <<<"${arquivos}" || true)"
+          if [ -z "${arquivos}" ] || [ -n "${fora}" ]; then
+            echo "codigo=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "codigo=false" >> "$GITHUB_OUTPUT"
+            echo "PR só de documentação: os jobs de build e teste são pulados." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   backend-unit:
     name: Backend (unit + arquitetura)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -120,8 +158,8 @@ jobs:
   backend-sql:
     name: Backend (SQL Server real)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -233,8 +271,8 @@ jobs:
   infra-testes:
     name: Infra (teste.sh do Icecast, do Liquidsoap e do harbor-borda)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -265,8 +303,8 @@ jobs:
   ddl-check:
     name: DDL (03 × migrations do EF)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -324,8 +362,8 @@ jobs:
   frontend:
     name: Frontend (lint, testes e build)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 20
     permissions:
       contents: read
@@ -349,7 +387,9 @@ jobs:
   vulnerabilidades:
     name: Vulnerabilidades (NuGet, npm e trivy)
     runs-on: ubuntu-latest
-    needs: seguranca
+    # Roda também no cron (mudancas devolve codigo=true fora de PR); só o PR de documentação pula.
+    if: ${{ !cancelled() && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 40
     permissions:
       contents: read
@@ -500,8 +540,8 @@ jobs:
   compose-smoke:
     name: Compose (smoke da Definição de Pronto)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -625,8 +665,8 @@ jobs:
   compose-producao:
     name: Compose de produção (Caddy com tls internal, E5-F05)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -728,8 +768,8 @@ jobs:
   backup-restauracao:
     name: Backup e restauração (restic, MinIO e SQL Server reais)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 40
     permissions:
       contents: read
