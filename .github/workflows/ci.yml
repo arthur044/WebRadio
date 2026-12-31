@@ -649,8 +649,8 @@ jobs:
   compose-midia:
     name: Compose (smoke da mídia, Épico 4)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 30
     permissions:
       contents: read
@@ -704,8 +704,8 @@ jobs:
   e2e-preview:
     name: Frontend (E2E no preview do build e2e)
     runs-on: ubuntu-latest
-    if: github.event_name != 'schedule'
-    needs: seguranca
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seguranca.result == 'success' && needs.mudancas.outputs.codigo != 'false' }}
+    needs: [seguranca, mudancas]
     timeout-minutes: 15
     permissions:
       contents: read
