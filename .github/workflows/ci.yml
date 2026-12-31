@@ -18,6 +18,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Serviços com cache de camadas no build (infra/scripts/build-com-cache.sh): os de build caro e estável (o ffmpeg do sanitizer, o mc do
+  # minio-init e do backup) e os pequenos. Fora: api, worker, migrator e web, cujo cache (SDK do .NET e do Node) passava de 6 GiB e custava
+  # mais para baixar do que economizava.
+  CACHE_SERVICOS: "sanitizer minio-init backup icecast liquidsoap harbor-borda"
   GITLEAKS_VERSION: "8.30.1"
   # sha256 ESPERADO do tarball, fixado aqui (05 §9.2): o checksums.txt da mesma release só provaria integridade do download,
   # não autenticidade. Ao subir a versão, o valor novo vem de uma conferência independente da release, nunca do próprio download.
