@@ -56,7 +56,7 @@ x-dotnet-env: &dotnet-env
 services:
   # ------------------------------------------------------------------ dados
   sqlserver:
-    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff # 2022-CU28-GDR1-ubuntu-22.04 (2026-12-05, Ubuntu 22.04; trivy pendente)
+    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff # 2022-CU28-GDR1-ubuntu-22.04 (2026-12-05, Ubuntu 22.04; trivy 2026-12-31: 0 CRITICAL, 4 HIGH da glibc CVE-2026-136270 e 5 HIGH da stdlib Go dos binários da Microsoft)
     <<: *endurecido
     # O binário sqlservr tem a file capability cap_net_bind_service=ep: sem ela no conjunto limite, o exec
     # falha com EPERM (cap_drop ALL + no-new-privileges). É a ÚNICA capability devolvida.
