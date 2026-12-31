@@ -18,6 +18,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Serviços com cache de camadas no build (infra/scripts/build-com-cache.sh): os de build caro e estável (o ffmpeg do sanitizer, o mc do
+  # minio-init e do backup) e os pequenos. Fora: api, worker, migrator e web, cujo cache (SDK do .NET e do Node) passava de 6 GiB e custava
+  # mais para baixar do que economizava.
+  CACHE_SERVICOS: "sanitizer minio-init backup icecast liquidsoap harbor-borda"
   GITLEAKS_VERSION: "8.30.1"
   # sha256 ESPERADO do tarball, fixado aqui (05 §9.2): o checksums.txt da mesma release só provaria integridade do download,
   # não autenticidade. Ao subir a versão, o valor novo vem de uma conferência independente da release, nunca do próprio download.
@@ -471,6 +475,8 @@ jobs:
       - name: trivy fs (lockfiles do frontend)
         run: trivy fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 frontend/package-lock.json
 
+      # SEM o cache de camadas de propósito (Guardian no #225): com a base por digest e a linha igual, o `RUN apk upgrade` sairia do cache para
+      # sempre e o trivy escanearia pacotes velhos. Aqui o build é sempre do zero, como antes.
       - name: Build das imagens do projeto
         run: |
           infra/scripts/gerar-segredos.sh dev
@@ -564,8 +570,24 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.dev.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.smoke.yml config --quiet
 
-      - name: Build das imagens
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
+      # CI Win: o cache das camadas do build (o ffmpeg do sanitizer, o mc do minio-init, o restore do .NET) vem da última rodada da main. PR só
+      # LÊ; quem grava é o compose-producao no push da main (constrói TODAS as imagens, com o perfil backup). Sem cache, build do zero. O job
+      # vulnerabilidades NÃO usa o cache (o trivy precisa das imagens com o upgrade de pacotes do dia).
+      # A chave gira por semana ISO (Guardian no #225): na semana nova não há cache, o build sai do zero e o `apk upgrade`/`apt-get upgrade` das
+      # imagens pega as correções; o cache nunca tem mais de 7 dias.
+      - name: Semana do cache
+        id: semana
+        run: echo "semana=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache das camadas do build (leitura)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ steps.semana.outputs.semana }}-${{ github.sha }}
+          restore-keys: buildkit-${{ steps.semana.outputs.semana }}-
+
+      - name: Build das imagens (com o cache de camadas)
+        run: infra/scripts/build-com-cache.sh "$RUNNER_TEMP/buildkit" -f docker-compose.yml -f docker-compose.dev.yml
 
       - name: Subir e esperar healthy (DoD 1, < 3 min), com o seed de dev ligado (E2-A03)
         env:
@@ -663,8 +685,24 @@ jobs:
       - name: Segredos gerados NO runner (nenhum segredo cadastrado no GitHub)
         run: infra/scripts/gerar-segredos.sh dev
 
-      - name: Build das imagens
-        run: docker compose -f docker-compose.yml -f docker-compose.dev.yml build
+      # CI Win: o cache das camadas do build (o ffmpeg do sanitizer, o mc do minio-init, o restore do .NET) vem da última rodada da main. PR só
+      # LÊ; quem grava é o compose-producao no push da main (constrói TODAS as imagens, com o perfil backup). Sem cache, build do zero. O job
+      # vulnerabilidades NÃO usa o cache (o trivy precisa das imagens com o upgrade de pacotes do dia).
+      # A chave gira por semana ISO (Guardian no #225): na semana nova não há cache, o build sai do zero e o `apk upgrade`/`apt-get upgrade` das
+      # imagens pega as correções; o cache nunca tem mais de 7 dias.
+      - name: Semana do cache
+        id: semana
+        run: echo "semana=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache das camadas do build (leitura)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ steps.semana.outputs.semana }}-${{ github.sha }}
+          restore-keys: buildkit-${{ steps.semana.outputs.semana }}-
+
+      - name: Build das imagens (com o cache de camadas)
+        run: infra/scripts/build-com-cache.sh "$RUNNER_TEMP/buildkit" -f docker-compose.yml -f docker-compose.dev.yml
 
       - name: Subir e esperar healthy, com o seed de dev ligado
         env:
@@ -773,8 +811,34 @@ jobs:
           docker compose -f docker-compose.yml config --quiet
           docker compose -f docker-compose.yml -f docker-compose.smoke.yml -f docker-compose.ci-prod.yml config --quiet
 
-      - name: "Build das imagens (com o perfil backup, para a imagem do backup e do restaurar)"
-        run: docker compose -f docker-compose.yml --profile backup build
+      # CI Win: o cache das camadas do build (o ffmpeg do sanitizer, o mc do minio-init, o restore do .NET) vem da última rodada da main. PR só
+      # LÊ; quem grava é o compose-producao no push da main (constrói TODAS as imagens, com o perfil backup). Sem cache, build do zero. O job
+      # vulnerabilidades NÃO usa o cache (o trivy precisa das imagens com o upgrade de pacotes do dia).
+      # A chave gira por semana ISO (Guardian no #225): na semana nova não há cache, o build sai do zero e o `apk upgrade`/`apt-get upgrade` das
+      # imagens pega as correções; o cache nunca tem mais de 7 dias.
+      - name: Semana do cache
+        id: semana
+        run: echo "semana=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache das camadas do build (leitura)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ steps.semana.outputs.semana }}-${{ github.sha }}
+          restore-keys: buildkit-${{ steps.semana.outputs.semana }}-
+
+      - name: "Build das imagens (com o perfil backup, para a imagem do backup e do restaurar), com o cache de camadas"
+        env:
+          # Só o push da main grava o cache (exportar custa ~1-2 min); os PRs só leem.
+          CACHE_GRAVAR: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '1' || '0' }}
+        run: infra/scripts/build-com-cache.sh "$RUNNER_TEMP/buildkit" -f docker-compose.yml --profile backup
+
+      - name: Cache das camadas do build (gravação, só no push da main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/buildkit
+          key: buildkit-${{ steps.semana.outputs.semana }}-${{ github.sha }}
 
       - name: Subir a base de produção e esperar healthy (< 5 min)
         run: docker compose -f docker-compose.yml -f docker-compose.smoke.yml -f docker-compose.ci-prod.yml up -d --wait --wait-timeout 300
