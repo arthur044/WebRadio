@@ -17,6 +17,9 @@
 #
 #   2 e 8 (E4-F08). um pedido aprovado com a música da biblioteca toca sozinho e vira Tocado (Reproducao com o PedidoId, o ouvinte vê Tocado); depois a rotação toca faixas da
 #      biblioteca sem repetir em sequência, e a mídia desativada some dela.
+# SMOKE_MIDIA_SOZINHO=1 (CI Win: o job compose-midia sobe um stack só para este smoke): se o Admin semeado ainda tem a troca pendente, este script a faz
+# para E2E_ADMIN_SENHA_NOVA (como o smoke do ao vivo faz), e as duas esperas de 62 s da janela do limite global por IP são puladas (elas protegem o E2E
+# que roda DEPOIS deste smoke no mesmo stack; sozinho no job, nada roda depois). Sem a variável, tudo igual a antes.
 # Os arquivos de teste são gerados aqui (python3 e um ffmpeg COMPLETO num contêiner descartável, só para gerar; o do sanitizer só tem o encoder de MP3). Nunca imprime
 # segredo. Acumula as falhas e sai com 1 se houve alguma.
 # =============================================================================
@@ -133,7 +136,21 @@ chmod 0600 "$TMP/mc-root.env"
 echo "== Admin (senha nova), locutor1 e locutor2 do seed"
 EMAIL_ADMIN="$(cat secrets/seed_admin_email)"
 SENHA_DEV="$(cat secrets/seed_dev_senha)"
-resp="$(login "$EMAIL_ADMIN" "$E2E_ADMIN_SENHA_NOVA")" || { falha "login do Admin com a senha nova (o smoke do ao vivo rodou antes?)"; exit 1; }
+if [[ "${SMOKE_MIDIA_SOZINHO:-}" == 1 ]]; then
+  SENHA_SEMEADA="$(cat secrets/seed_admin_senha)"
+  # Sem troca pendente (ou login semeado recusado), segue para o login com a senha nova, que diz o que faltou.
+  if resp="$(login "$EMAIL_ADMIN" "$SENHA_SEMEADA")" && [[ "$(json 'd["deveTrocarSenha"]' <<<"$resp")" == "True" ]]; then
+    python3 -I -c 'import json,sys; print(json.dumps({"senhaAtual": sys.argv[1], "novaSenha": sys.argv[2]}))' "$SENHA_SEMEADA" "$E2E_ADMIN_SENHA_NOVA" > "$TMP/troca.json"
+    r="$(api POST /api/v1/auth/trocar-senha "$(json 'd["accessToken"]' <<<"$resp")" "$TMP/troca.json")"
+    [[ "$(status_de "$r")" == 204 ]] && ok "senha do Admin trocada (stack só deste smoke)" || { falha "troca da senha do Admin: HTTP $(status_de "$r")"; exit 1; }
+  fi
+fi
+if [[ "${SMOKE_MIDIA_SOZINHO:-}" == 1 ]]; then
+  DICA="a troca da senha semeada acima falhou ou o stack subiu sem SEED_DEV_DATA=true?"
+else
+  DICA="o smoke do ao vivo rodou antes?"
+fi
+resp="$(login "$EMAIL_ADMIN" "$E2E_ADMIN_SENHA_NOVA")" || { falha "login do Admin com a senha nova ($DICA)"; exit 1; }
 ADMIN="$(json 'd["accessToken"]' <<<"$resp")"
 resp="$(login locutor1@example.com "$SENHA_DEV")" || { falha "login do locutor1 (o stack subiu com SEED_DEV_DATA=true?)"; exit 1; }
 LOC1="$(json 'd["accessToken"]' <<<"$resp")"
@@ -303,7 +320,10 @@ fi
 
 # A API tem um limite global por IP em janela FIXA de 1 min (600 em produção, 2000 no Compose de dev/smoke: Program.cs e docker-compose.dev.yml). Por segurança contra uma
 # janela aberta derrubar o E2E que roda logo depois (429 nas primeiras chamadas), espera a janela virar antes e depois.
-esperar_janela() { echo "  (espera 62 s: a janela do limite global por IP da API)"; sleep 62; }
+esperar_janela() {
+  if [[ "${SMOKE_MIDIA_SOZINHO:-}" == 1 ]]; then echo "  (sem espera da janela: SMOKE_MIDIA_SOZINHO=1)"; return 0; fi
+  echo "  (espera 62 s: a janela do limite global por IP da API)"; sleep 62
+}
 esperar_janela
 echo "== DoD 7: 20 por hora, 5 abertos e a quota"
 python3 -I -c 'import json; print(json.dumps({"nomeOriginal": "a.mp3", "tipoMidia": "Vinheta", "tamanhoBytes": 1000, "mimeTypeDeclarado": "audio/mpeg"}))' > "$TMP/pequeno.json"
