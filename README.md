@@ -307,3 +307,4 @@ WebRadio é licenciado sob a [MIT License](LICENSE).
 **Versão**: Épico 4 entregue; Épico 5 em andamento (spec 09 v1.2; borda HTTPS, backup, guia de deploy e robustez na `main`)  
 **Última atualização**: 2026-11-23  
 **Mantido por**: Nexus (Planejador), Forge (Backend), Atlas (DBA), Prism (Frontend), Lore (Documentação)
+
