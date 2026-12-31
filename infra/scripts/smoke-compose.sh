@@ -205,7 +205,11 @@ confere("edge: só na rede edge", redes("edge") == {"edge"}, str(sorted(redes("e
 confere("edge: cap_drop ALL e só NET_BIND_SERVICE de volta, read_only, no-new-privileges, mem e pids limitados",
         e.get("cap_drop") == ["ALL"] and e.get("cap_add") == ["NET_BIND_SERVICE"] and e.get("read_only") and "no-new-privileges:true" in (e.get("security_opt") or [])
         and e.get("mem_limit") and e.get("pids_limit") and not e.get("privileged") and e.get("network_mode") != "host")
-confere("edge: imagem fixada por digest", "@sha256:" in e.get("image", ""), e.get("image", ""))
+# Desde 2026-12-31 (#220) o edge é imagem própria (caddy compilado): o que se fixa por digest são as bases do infra/edge/Dockerfile (golang e alpine).
+_df_edge = (e.get("build") or {}).get("dockerfile", "")
+_froms_edge = [l.split()[1] for l in open(_df_edge).read().splitlines() if l.startswith("FROM ")] if _df_edge == "infra/edge/Dockerfile" else []
+confere("edge: webradio-edge:local construído do infra/edge/Dockerfile, com todas as bases fixadas por digest",
+        e.get("image") == "webradio-edge:local" and bool(_froms_edge) and all("@sha256:" in f for f in _froms_edge), str(e.get("image")) + " " + _df_edge + " " + str(_froms_edge))
 confere("edge: só o Caddyfile e o tls-acme.caddy do repositório, em leitura (o `tls internal` é só do override do CI)",
         sorted((v["source"].rsplit("/", 1)[-1], v["target"], bool(v.get("read_only"))) for v in e["volumes"] if v["type"] == "bind")
         == [("Caddyfile", "/etc/caddy/Caddyfile", True), ("tls-acme.caddy", "/etc/caddy/tls.caddy", True)], str(e["volumes"]))
