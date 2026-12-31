@@ -79,6 +79,7 @@ Agendado ──(worker: Inicio ≤ agora < Fim)──► AoVivo ──(worker: F
 - Só `Agendado` pode ser editado (título, descrição, locutor, horários). Mudar o horário passa de novo pela checagem de sobreposição.
 - **Invariante de grade** (checada na aplicação, com o lock descrito no D7): nenhum par de programas com `Status ∈ {Agendado, AoVivo}` tem intervalos que se cruzam. Os intervalos são semiabertos `[Inicio, Fim)`, então programas encostados (fim de um = início do outro) são válidos.
 - Não se cria programa com `InicioUtc < agora - 1 min`.
+- **Lista de músicas** (`grade.ProgramaItem`, P19): itens ordenados de mídia que o playout toca na janela do programa, montados só pelo Admin. **Exceção à regra de edição acima**: a lista pode ser alterada em `Agendado` **e** `AoVivo` (o resto do programa continua editável só em `Agendado`). Campos, regras e consulta da `proxima` no `10-playlist-do-programa.md`.
 
 ### 2.4 `PedidoMusica` (schema `interacao`) — *SongRequest*
 | Campo | Tipo | Regra |
