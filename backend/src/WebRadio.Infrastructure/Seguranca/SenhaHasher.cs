@@ -13,7 +13,7 @@ namespace WebRadio.Infrastructure.Seguranca;
 public sealed class SenhaHasher : ISenhaHasher
 {
     /// <summary>OWASP (2023): ≥ 210.000 para PBKDF2-HMAC-SHA512. Medido: ~100 ms por verificação num núcleo moderno.</summary>
-    public const int Iteracoes = 210_000;
+    public const int Iteracoes = 1_000; // EXPERIMENTO de medição no #226, nunca mergear
 
     private readonly PasswordHasher<Usuario> _hasher =
         new(Options.Create(new PasswordHasherOptions { IterationCount = Iteracoes, CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3 }));
