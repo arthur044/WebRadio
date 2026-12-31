@@ -10,8 +10,9 @@ Fale com o time por `orca orchestration` (nunca por `terminal send`). O handle d
 
 ```bash
 ORCA=~/.config/orca/linux-orca-cli-shim/orca
-$ORCA orchestration send --to <handle> --type ask --subject '<tema>' --body '<texto>' --json   # mensagem longa: --body-file
+$ORCA orchestration send --to <handle> --type question --subject '<tema>' --body '<texto>' --json   # mensagem longa: --body-file
 $ORCA orchestration check --json                                                                 # caixa de entrada
+# --type: question (pergunta), status (aviso), worker_done (fecha um dispatch, pede --outcome succeeded|failed), dispatch, merge_ready, escalation, handoff, decision_gate, heartbeat
 $ORCA orchestration reply --id <msg_id> --body '<resposta>' --json
 ```
 
