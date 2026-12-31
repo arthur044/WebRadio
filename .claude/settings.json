@@ -2,8 +2,6 @@
   "permissions": {
     "allow": [
       "Bash(cd *)",
-      "Bash(\"$MAESTRI_CLI\" *)",
-      "Bash($MAESTRI_CLI *)",
       "Bash(dotnet restore*)",
       "Bash(dotnet build*)",
       "Bash(dotnet test*)",
