@@ -281,6 +281,7 @@ public class HostTests
     [InlineData("abc")]
     [InlineData("0")]
     [InlineData("100001")]
+    [InlineData("1e3")] // o único que pega um parse com NumberStyles que aceite expoente
     [InlineData("10.5")]
     public void Limite_global_invalido_falha_no_boot_ate_em_Development(string limite)
     {
