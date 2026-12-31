@@ -2,12 +2,14 @@
 # E1-F14 — Icecast próprio (Alpine, sem root). Contexto de build = RAIZ do repositório:
 #   docker build -f infra/icecast/Dockerfile -t webradio-icecast .
 # O icecast.xml NUNCA entra na imagem com senha: o entrypoint o renderiza no tmpfs (/tmp) a partir de /run/secrets.
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # icecast 2.5.x; o pacote cria o usuário de sistema "icecast" (uid 100). Versão fixada (B3-09): a base é por digest e o pacote
-# flutuaria mesmo com a base fixada. O repositório do Alpine 3.24 guarda só a revisão corrente: quando uma correção sair (-r1) este build
+# flutuaria mesmo com a base fixada. O repositório do Alpine 3.25 guarda só a revisão corrente: quando uma correção sair (-r1) este build
 # falha com "no such package" e a revisão nova é conferida e fixada aqui, de propósito (não existe Dependabot para apk).
-RUN apk add --no-cache icecast=2.5.0-r0 \
+# Correções de segurança da base (o trivy falha em HIGH corrigível nesta imagem): sobe os pacotes já presentes para a revisão corrente do Alpine.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache icecast=2.5.0-r0 \
     && rm -f /etc/icecast.xml \
     && mkdir -p -m 0755 /etc/icecast
 
