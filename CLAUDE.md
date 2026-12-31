@@ -18,7 +18,7 @@ $ORCA orchestration reply --id <msg_id> --body '<resposta>' --json
 
 Ao responder, faça da última linha da resposta, sozinha, o resumo `RESULTADO: <ok|bloqueado|pergunta> — <PR/commit ou "nada"> — <próximo passo>`. Quem perguntou lê essa linha, não a resposta inteira. Ao terminar uma tarefa, avise o Nexus; sem trabalho, peça ao Nexus.
 
-Antes de começar uma tarefa, localize-se no **ai-memory** (projeto `arthur044-webradio`): busque o assunto e leia `estado/atual.md`. Descobertas que valem para os próximos agentes vão em `notas/<assunto>.md`.
+Antes de começar uma tarefa, localize-se no **ai-memory** (projeto `arthur044-webradio`): busque o assunto e leia `estado/atual.md`. Descobertas que valem para os próximos agentes vão em `notas/<assunto>.md`; achado de segurança ainda aberto nunca vai para lá (ver `docs/specs/05-seguranca-auditoria.md` §9.6).
 
 | Agente | Papel | Diretório |
 |---|---|---|
