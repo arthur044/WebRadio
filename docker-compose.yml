@@ -56,7 +56,7 @@ x-dotnet-env: &dotnet-env
 services:
   # ------------------------------------------------------------------ dados
   sqlserver:
-    image: mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f # 2022-latest (2026-11-05, Ubuntu 22.04; trivy 2026-11-23: 1 HIGH, a stdlib Go dos binários da Microsoft)
+    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff # 2022-CU28-GDR1-ubuntu-22.04 (2026-12-05, Ubuntu 22.04; trivy pendente)
     <<: *endurecido
     # O binário sqlservr tem a file capability cap_net_bind_service=ep: sem ela no conjunto limite, o exec
     # falha com EPERM (cap_drop ALL + no-new-privileges). É a ÚNICA capability devolvida.
@@ -89,7 +89,7 @@ services:
   # serve (não é root e tem cap_drop ALL). Só o chown: root com CAP_CHOWN, sem rede, só este volume, nada de DAC_OVERRIDE/FOWNER.
   # Não dá chmod depois do chown (sem CAP_FOWNER): o modo 755 de um volume novo já deixa o dono escrever.
   sql-backup-init:
-    image: mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f # a mesma do sqlserver (já baixada; traz o chown)
+    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff # a mesma do sqlserver (já baixada; traz o chown)
     <<: *one-shot
     user: "0:0"
     cap_add: [CHOWN]
@@ -102,7 +102,7 @@ services:
 
   db-init:
     # Mesma imagem do SQL Server: traz o sqlcmd 18 (-C, -I). É o ÚNICO serviço que usa a SA (D20, S-A10).
-    image: mcr.microsoft.com/mssql/server@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+    image: mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
     <<: *one-shot
     entrypoint: ["/bin/bash", "/init/db-init/entrypoint.sh"]
     environment:
